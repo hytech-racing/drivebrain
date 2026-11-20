@@ -141,7 +141,7 @@ std::pair<core::VehicleState, bool> StateTracker::vehicle_state() {
 }
 
 /* 3 scan periods at 20hz: long enough to ride out a dropped scan, short enough to catch a dead sensor */
-static constexpr std::chrono::milliseconds LIDAR_TIMEOUT(150);
+static constexpr std::chrono::milliseconds LIDAR_TIMEOUT(250); // scans are stamped mid-scan (PTP tick), so allow a scan period plus slack
 
 core::DriverlessState StateTracker::dv_state() {
     DriverlessState current_state;

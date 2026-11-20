@@ -451,6 +451,7 @@ namespace core {
              * Buffers camera detections by image capture time.
              *
              * @param camera the camera name, blackfly_<serial>
+             * @param capture_ns host-clock capture time of the image
              * @param detections the detections
              */
             void set_camera_detections(const std::string& camera, uint64_t capture_ns, std::shared_ptr<const std::vector<ConeDetection>> detections);
