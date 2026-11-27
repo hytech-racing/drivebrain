@@ -6,3 +6,5 @@ numpy
 ouster-sdk
 zmq
 zstandard
+av
+pyinstaller
