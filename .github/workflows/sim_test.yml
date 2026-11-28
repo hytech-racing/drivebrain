@@ -19,14 +19,9 @@ on:
         default: '420'
 
 jobs:
-  sim-test:
-    name: sim-test (${{ matrix.track }})
+  build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        track: ${{ fromJSON(inputs.track && format('["{0}"]', inputs.track) || '["FSG", "FSI", "skidpad", "thin"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,6 +65,38 @@ jobs:
         with:
           path: ${{ runner.temp }}/conan-packages
           key: ${{ steps.conan-cache.outputs.cache-primary-key }}
+
+      - name: Upload drivebrain program
+        uses: actions/upload-artifact@v4
+        with:
+          name: drivebrain-sim-build
+          path: build-native/drivebrain
+          retention-days: 1
+
+  sim-test:
+    name: sim-test (${{ matrix.track }})
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        track: ${{ fromJSON(inputs.track && format('["{0}"]', inputs.track) || '["FSG", "FSI", "skidpad", "thin"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pull from container registry
+        run: docker pull kkittur/drivebrain_cross_compile:latest
+
+      - name: Download drivebrain program
+        uses: actions/download-artifact@v4
+        with:
+          name: drivebrain-sim-build
+          path: build-native
+
+      - name: Make it runnable
+        run: chmod +x build-native/drivebrain
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
