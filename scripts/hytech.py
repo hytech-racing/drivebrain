@@ -439,7 +439,7 @@ def main():
     for name, help_text in (
         ("recover", "recover if damaged, then decompress and trim"),
         ("decompress", "decompress the whole recording"),
-        ("trim", "split around READY_TO_DRIVE without decompressing"),
+        ("trim", "recover if damaged, then split around READY_TO_DRIVE without decompressing"),
         ("strip", "remove camera, lidar, and driverless data"),
     ):
         command = commands.add_parser(name, help=help_text)
@@ -459,7 +459,7 @@ def main():
             raise RuntimeError("MCAP CLI not found; install it to check and recover files")
 
         source_path = input_path
-        if args.command == "recover":
+        if args.command in ("recover", "trim"):
             source_path = recover_if_damaged(mcap_cli, input_path)
 
         # decide which time windows to keep
