@@ -102,7 +102,10 @@ def calibration_lut(metadata_json: str):
     """Use the sensor's own metadata to map range pixels into XYZ points."""
     info = core.SensorInfo(metadata_json)
     # This matches C++ XYZLut(info, true) and cartesianT<float>.
-    return core.XYZLutFloat(info, use_extrinsics=True)
+    try:
+        return core.XYZLutFloat(info, use_extrinsics=True)
+    except TypeError:
+        return core.XYZLutFloat(info)
 
 
 def pointcloud_schema(message_class=PointCloud) -> bytes:
