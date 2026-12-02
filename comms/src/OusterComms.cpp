@@ -44,8 +44,6 @@ int comms::OusterComms::_init() {
     ouster::sdk::core::SensorConfig config; 
     config.udp_dest = "169.254.0.1"; // TODO validate that this works reliably
     config.timestamp_mode = ouster::sdk::core::TimestampMode::TIME_FROM_PTP_1588; // use jetson's PTP clock
-    // point at the car's front (the cameras' view) on every 100 ms PTP tick, when the cameras are triggered.
-    // phase lock angles are in the lidar frame, CCW from the connector; car forward is os_sensor -y = lidar +y = 90 deg
     config.phase_lock_enable = true;
     config.phase_lock_offset = 90000;
     spdlog::info("Entering Ouster _init: Attempting to open sensor at 169.254.77.2");
@@ -139,8 +137,7 @@ void comms::OusterComms::_loop() {
         const float* dir = lut.direction.data();
         const float* ofs = lut.offset.data();
 
-        // per-column PTP timestamps; points are stamped relative to the 100 ms PTP tick inside the scan, which is
-        // when the lidar faces forward (phase lock) and the cameras capture, so deskew lands on the camera frames
+        // per-column PTP timestamps; points are stamped relative to the 100 ms PTP tick inside the scan
         const auto column_ts = frame.timestamp();
         uint64_t scan_end_ts = 0;
         for (Eigen::Index u = 0; u < w; ++u) scan_end_ts = std::max<uint64_t>(scan_end_ts, column_ts(u));
@@ -192,12 +189,7 @@ void comms::OusterComms::_loop() {
 
         if (compressed_ranges) {
             auto recorded_range = std::make_shared<foxglove::RawImage>();
-            const auto now = std::chrono::system_clock::now().time_since_epoch();
-            const auto secs = std::chrono::duration_cast<std::chrono::seconds>(now).count();
-            const auto nanos = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() % 1000000000;
-
-            recorded_range->mutable_timestamp()->set_seconds(secs);
-            recorded_range->mutable_timestamp()->set_nanos(nanos);
+            *recorded_range->mutable_timestamp() = pc->timestamp(); // capture time (PTP tick), same as the cloud
             recorded_range->set_frame_id("os_sensor");
             recorded_range->set_width(static_cast<uint32_t>(range.cols()));
             recorded_range->set_height(static_cast<uint32_t>(range.rows()));
