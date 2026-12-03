@@ -27,3 +27,4 @@ tests/replay/mcap/*.mcap
 __pycache__/
 *.pyc
 drivebrain_sim.log
+sim_output.log
