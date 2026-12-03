@@ -6,9 +6,9 @@
 
 set -euo pipefail
 
-TRACK="${1:-acceleration}"
+TRACK="${1:-FSG}"
 LAPS="${2:-1}"
-TIMEOUT_S="${3:-300}"
+TIMEOUT_S="${3:-420}"
 
 cd "$(dirname "$0")/.." #move into main drivebrain folder from wherever you are 
 
