@@ -65,6 +65,23 @@ RUN mkdir -p ${JETSON_SYSROOT} \
         ${JETSON_SYSROOT}/usr/lib/phoenix6/*_Sim.so \
         ${JETSON_SYSROOT}/usr/lib/phoenix6/*_Replay.so
 
+# Unpack ARM64 GStreamer dev headers and shared libs into JETSON_SYSROOT so x86_64 hosts
+# can cross-compile H264Encoder without pulling host x86_64 pkg-config paths.
+RUN mkdir -p /tmp/arm64-apt/lists/partial /tmp/arm64-apt/cache/archives/partial /tmp/arm64-apt/dpkg /tmp/gst-debs \
+    && touch /tmp/arm64-apt/dpkg/status \
+    && printf "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main restricted universe\n\
+deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main restricted universe\n\
+deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe\n" > /tmp/arm64-apt/sources.list \
+    && APT_OPTS="-o APT::Architecture=arm64 -o APT::Architectures::=arm64 -o Dir::Etc::sourcelist=/tmp/arm64-apt/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=/tmp/arm64-apt/lists -o Dir::State::status=/tmp/arm64-apt/dpkg/status -o Dir::Cache=/tmp/arm64-apt/cache" \
+    && apt-get $APT_OPTS update -qq \
+    && (cd /tmp/gst-debs && apt-get $APT_OPTS download \
+        libgstreamer1.0-0 libgstreamer1.0-dev \
+        libgstreamer-plugins-base1.0-0 libgstreamer-plugins-base1.0-dev \
+        libglib2.0-0 \
+        libdw1 libunwind8 libelf1 liborc-0.4-0 libffi8 libpcre3 liblzma5 zlib1g libbz2-1.0) \
+    && for deb in /tmp/gst-debs/*.deb; do dpkg-deb -x "$deb" ${JETSON_SYSROOT}; done \
+    && rm -rf /tmp/arm64-apt /tmp/gst-debs ${JETSON_SYSROOT}/usr/share/doc ${JETSON_SYSROOT}/usr/share/man
+
 WORKDIR /
     
 CMD ["/bin/bash"]

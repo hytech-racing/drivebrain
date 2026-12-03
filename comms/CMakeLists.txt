@@ -12,8 +12,12 @@ find_package(aravis REQUIRED)
 find_package(foxglove-schemas-protobuf REQUIRED)
 find_package(OpenCV REQUIRED CONFIG)
 find_package(zstd REQUIRED CONFIG)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-app-1.0)
+if(CMAKE_CROSSCOMPILING)
+    find_package(GStreamerCross MODULE REQUIRED)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-app-1.0)
+endif()
 
 
 set(DRIVEBRAIN_COMMS_SRCS
