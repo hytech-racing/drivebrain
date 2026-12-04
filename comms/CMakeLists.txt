@@ -28,7 +28,7 @@ set(DRIVEBRAIN_COMMS_SRCS
     src/OusterComms.cpp
     src/BlackflyComms.cpp
     src/ImageCompression.cpp
-    src/RangeCompression.cpp
+    src/OusterCompression.cpp
 )
 
 if(HOOTL)

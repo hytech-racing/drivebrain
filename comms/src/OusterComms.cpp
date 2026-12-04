@@ -1,6 +1,6 @@
 #include "OusterComms.hpp"
 #include "Telemetry.hpp"
-#include "RangeCompression.hpp"
+#include "OusterCompression.hpp"
 #include "StateTracker.hpp"
 #include "dv_msgs.pb.h"
 #include <algorithm>
@@ -175,30 +175,35 @@ void comms::OusterComms::_loop() {
             data->append(reinterpret_cast<const char*>(point), sizeof(point));
         }
 
-        std::size_t compressed_size = 0;
-        auto compressed_ranges = compressRangeImage(
-            range.data(), static_cast<std::size_t>(range.cols()),
-            static_cast<std::size_t>(range.rows()), compressed_size);
 
-        if (compressed_ranges) {
-            auto recorded_range = std::make_shared<foxglove::RawImage>();
+
+        std::size_t compressed_size = 0;
+        auto compressed = compressOusterImage(
+            range.data(), refl, static_cast<std::size_t>(range.cols()),
+            static_cast<std::size_t>(range.rows()), compressed_size
+        );
+
+        if (compressed) {
+            auto recorded = std::make_shared<foxglove::RawImage>();
             const auto now = std::chrono::system_clock::now().time_since_epoch();
             const auto secs = std::chrono::duration_cast<std::chrono::seconds>(now).count();
             const auto nanos = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() % 1000000000;
 
-            recorded_range->mutable_timestamp()->set_seconds(secs);
-            recorded_range->mutable_timestamp()->set_nanos(nanos);
-            recorded_range->set_frame_id("os_sensor");
-            recorded_range->set_width(static_cast<uint32_t>(range.cols()));
-            recorded_range->set_height(static_cast<uint32_t>(range.rows()));
+            recorded->mutable_timestamp()->set_seconds(secs);
+            recorded->mutable_timestamp()->set_nanos(nanos);
+            recorded->set_frame_id("os_sensor");
+            recorded->set_width(static_cast<uint32_t>(range.cols()));
+            recorded->set_height(static_cast<uint32_t>(range.rows()));
 
-            recorded_range->set_data(compressed_ranges.get(), compressed_size);
-            core::log_mcap_only(recorded_range, "ouster/range");
+            recorded->set_data(compressed.get(), compressed_size);
+            core::log_mcap_only(recorded, "ouster/frame");
         } else {
-            spdlog::error("Failed to compress Ouster range frame");
+            spdlog::error("Failed to compress Ouster frame");
         }
 
-        // full resolution to the autonomy stack; MCAP stores ouster/range above
+
+
+        // full resolution to the autonomy stack; MCAP stores ouster/frame above
         core::StateTracker::instance().handle_receive_protobuf_message(pc);
 
         // stream just every Nth point
