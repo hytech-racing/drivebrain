@@ -93,11 +93,19 @@ def decode_proto(factory: DecoderFactory, schema, channel, data: bytes):
     return decoder(data)
 
 
+def stamp_ns(message) -> int:
+    """Header timestamp in nanoseconds (capture time for camera and lidar)."""
+    return message.timestamp.seconds * 1_000_000_000 + message.timestamp.nanos
+
+
 def calibration_lut(metadata_json: str):
     """Use the sensor's own metadata to map range pixels into XYZ points."""
     info = core.SensorInfo(metadata_json)
     # This matches C++ XYZLut(info, true) and cartesianT<float>.
-    return core.XYZLutFloat(info, use_extrinsics=True)
+    try:
+        return core.XYZLutFloat(info, use_extrinsics=True)
+    except TypeError:
+        return core.XYZLutFloat(info)
 
 
 def pointcloud_schema(message_class=PointCloud) -> bytes:
@@ -292,6 +300,7 @@ def convert(
                 # (derived channel key, topic, message class) for created messages,
                 # or None to write the (possibly rewritten) payload on the original channel.
                 derived = None
+                capture_time = None
                 try:
                     if not decompress:
                         counts["copied"] += 1
@@ -308,6 +317,7 @@ def convert(
                         video = decode_proto(decoder_factory, schema, channel, payload)
                         if video.format != "h264":
                             raise ValueError(f"unexpected video format {video.format!r}")
+                        capture_time = stamp_ns(video)
                         codec = av.CodecContext.create("h264", "r")
                         frames = codec.decode(av.Packet(video.data)) + codec.decode(None)
                         if len(frames) != 1:
@@ -342,6 +352,7 @@ def convert(
                         image = decode_proto(decoder_factory, schema, channel, payload)
                         if image.encoding:
                             raise ValueError(f"unexpected range encoding {image.encoding!r}")
+                        capture_time = stamp_ns(image)
                         if (image.width, image.height) != (lut.w, lut.h):
                             raise ValueError(
                                 f"range size {image.width}x{image.height} differs "
@@ -368,6 +379,8 @@ def convert(
                         counts["ranges"] += 1
 
                     elif not (topic.startswith("blackfly_") and topic.endswith("/raw")):
+                        if topic.startswith("blackfly_") and topic.endswith("/h264"):
+                            capture_time = stamp_ns(decode_proto(decoder_factory, schema, channel, payload))
                         counts["copied"] += 1
                 except Exception as exc:
                     raise ValueError(f"{topic} at {message.log_time}: {exc}") from exc
@@ -378,7 +391,7 @@ def convert(
                         if derived is None
                         else output.derived_channel(*derived)
                     )
-                    log_time = output.clamp(message.log_time) if copy_everywhere else message.log_time
+                    log_time = output.clamp(message.log_time) if copy_everywhere else (capture_time or message.log_time)
                     output.writer.add_message(
                         channel_id=channel_id,
                         log_time=log_time,
