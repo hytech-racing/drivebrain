@@ -3,7 +3,7 @@ set -e
 
 for a in "$@"; do
   case "$a" in
-    --test|--local) shouldTest=1; linkflags="" ;;  # --local kept as an alias for the sim workflow; dynamic, GStreamer has no static libs
+    --test|--local) shouldTest=1 ;;  # --local kept as an alias for the sim workflow
     --clean) shouldClean=1 ;;
     --local-cache-only) localCacheOnly=1 ;;
   esac

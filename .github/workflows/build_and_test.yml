@@ -31,9 +31,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/conan-packages
-          key: conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'rpi_profile') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'jetson_profile') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'rpi_profile') }}-
+            conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'jetson_profile') }}-
             conan-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Prepare Conan package directory
@@ -54,7 +54,7 @@ jobs:
             -e ARTIFACTORY_TOKEN \
             -e ARTIFACTORY_URL \
             -e ARTIFACTORY_USERNAME \
-            dev ./scripts/build_script.sh --jetson
+            dev ./scripts/build_script.sh
 
       - name: Fix Conan cache ownership
         if: ${{ !cancelled() }}

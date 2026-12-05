@@ -28,17 +28,6 @@ RUN apt-get update && apt-get install -y \
     patchelf \
     && apt-get clean
 
-RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
-        dpkg --add-architecture arm64 \
-        && sed -i 's/^deb /deb [arch=amd64] /' /etc/apt/sources.list \
-        && echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main universe" > /etc/apt/sources.list.d/arm64.list \
-        && echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main universe" >> /etc/apt/sources.list.d/arm64.list; \
-    fi \
-    && apt-get update && apt-get install -y \
-    libgstreamer1.0-dev:arm64 \
-    libgstreamer-plugins-base1.0-dev:arm64 \
-    && apt-get clean
-
 RUN wget -q "https://github.com/foxglove/mcap/releases/download/releases%2Fmcap-cli%2Fv0.3.0/mcap-linux-$(dpkg --print-architecture)" -O /usr/local/bin/mcap \
     && chmod +x /usr/local/bin/mcap \
     && mcap --version
