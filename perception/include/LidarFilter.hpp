@@ -71,7 +71,7 @@ namespace perception {
   /**
    * Performs ground and object filtering on a LiDAR scan
    * @param scan The pointcloud to run filtering on
-   * @return shared pointer to the filtered cones
+   * @return UnclassifiedCones
   */
   UnclassifiedCones filter_cloud(const foxglove::PointCloud& scan);
 } // namespace perception

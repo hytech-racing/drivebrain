@@ -61,7 +61,7 @@ try:
                 if dt > 0:
                     time.sleep(dt)
 
-                if channel.topic == "PointCloud":
+                if channel.topic in ("PointCloud", "ouster/points"):
                     # restamp to now so StateTracker doesn't drop the scan as stale
                     pc = PointCloud()
                     pc.ParseFromString(message.data)

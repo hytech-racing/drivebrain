@@ -296,7 +296,7 @@ namespace {
     }
 
 
-    std::shared_ptr<dv_msgs::Cones> ConeClassifier::classifyWithReflectivity(const UnclassifiedCones& unclassifiedCones, const std::string& frame_id) {
+    std::shared_ptr<dv_msgs::Cones> ConeClassifier::classifyWithReflectivity(const UnclassifiedCones& unclassifiedCones) {
 
         auto cones = std::make_shared<dv_msgs::Cones>();
 
@@ -320,7 +320,7 @@ namespace {
             for (std::size_t i=0; i<nbins; i++) {
                 std::vector<float> bin_reflectivities;
                 for (const auto& pt : unclassifiedCone.points) {
-                    if ((zmin + step*i) <= pt.z && pt.z < (zmin + step*(i+1)) || (i+1 == nbins && pt.z == zmax)) {
+                    if (((zmin + step*i) <= pt.z && pt.z < (zmin + step*(i+1))) || (i+1 == nbins && pt.z == zmax)) {
                         bin_reflectivities.push_back(pt.r);
                     }
                 }

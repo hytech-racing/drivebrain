@@ -50,7 +50,7 @@ namespace perception {
                                                const std::string& frame_id);
 
 
-      std::shared_ptr<dv_msgs::Cones> classifyWithReflectivity(const UnclassifiedCones& unclassifiedCones, const std::string& frame_id);
+      std::shared_ptr<dv_msgs::Cones> classifyWithReflectivity(const UnclassifiedCones& unclassifiedCones);
 
 
 

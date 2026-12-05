@@ -73,17 +73,16 @@ void Autonomy::_run() {
 
     perception::UnclassifiedCones unclassifiedCones = perception::filter_cloud(*cloud);
 
-     // TODO: the comment is temporary! for testing only so that I don't need to rerun in the mcap
-    //#if HOOTL_ENABLED
+    #if HOOTL_ENABLED
     std::vector<core::LidarPoint> cone_points;
     for (const auto& cone : unclassifiedCones.cones) {
       cone_points.insert(cone_points.end(), cone.points.begin(), cone.points.end());
     }
     auto cone_cloud = core::to_cloud(cone_points, *cloud);
     core::log_mcap_only(cone_cloud, "perception/cone_cluster_points");
-    //#endif
+    #endif
     
-    std::shared_ptr<dv_msgs::Cones> cones = _cone_classifier->classifyWithReflectivity(unclassifiedCones, last_scan->frame_id());
+    std::shared_ptr<dv_msgs::Cones> cones = _cone_classifier->classifyWithReflectivity(unclassifiedCones);
     render_cones(cones, "filtered_cones", "os_sensor");
 
     auto cones_camera = std::make_shared<dv_msgs::Cones>(*cones);
@@ -95,7 +94,7 @@ void Autonomy::_run() {
     perception::color_cones_from_sim_ground_truth(*cones_camera, T_base_lidar);
     //render_cones(cones_camera, "filtered_cones", "os_sensor");
 
-    // Temporary debug logs
+    // Temporary debug logs to gather data for combining camera+reflectivity evidence
     core::log_mcap_only(cones, "perception/reflectivity_cones");
     core::log_mcap_only(cones_camera, "perception/camera_cones");
 
