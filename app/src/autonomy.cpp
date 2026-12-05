@@ -1,6 +1,9 @@
 #include "autonomy.hpp"
 
 #include <cmath>
+#include <cstdlib>
+#include <map>
+#include <string>
 #include <memory>
 #include <variant>
 #include <vector>

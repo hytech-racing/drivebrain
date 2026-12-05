@@ -31,9 +31,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/conan-packages
-          key: conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'rpi_profile') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'jetson_profile') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'rpi_profile') }}-
+            conan-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'requirements.txt', 'conanfile.py', 'jetson_profile') }}-
             conan-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Prepare Conan package directory
@@ -54,7 +54,7 @@ jobs:
             -e ARTIFACTORY_TOKEN \
             -e ARTIFACTORY_URL \
             -e ARTIFACTORY_USERNAME \
-            dev ./scripts/build_script.sh --jetson
+            dev ./scripts/build_script.sh
 
       - name: Fix Conan cache ownership
         if: ${{ !cancelled() }}
@@ -94,12 +94,17 @@ jobs:
         id: version
         run: |
           git fetch --tags
-          LATEST=$(git tag -l 'v[0-9]*' | sort -t'v' -k2 -n | tail -1)
+          LATEST=$(git tag -l 'v*' | grep -E '^v[0-9]+$' | sort -V | tail -1)
           if [ -z "$LATEST" ]; then
             NEXT="v1"
           else
             NUM=${LATEST#v}
             NEXT="v$((NUM + 1))"
+          fi
+
+          if [ -z "$NEXT" ]; then 
+            echo "Version came out empty" >&2
+            exit 1
           fi
           echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
 

@@ -34,7 +34,7 @@ RUN wget -q "https://github.com/foxglove/mcap/releases/download/releases%2Fmcap-
 ARG NV_REPO=https://repo.download.nvidia.com/jetson/common/pool/main
 ARG CUDA=13-2_13.2.86-1
 ARG TRT=10.16.2.10-1+cuda13.2
-ARG PHOENIX6=26.3.0 
+ARG PHOENIX6=26.3.0
 
 ENV JETSON_SYSROOT=/opt/jetson-sysroot
 
@@ -66,17 +66,5 @@ RUN mkdir -p ${JETSON_SYSROOT} \
         ${JETSON_SYSROOT}/usr/lib/phoenix6/*_Replay.so
 
 WORKDIR /
-    
-CMD ["/bin/bash"]
-
-# Simulation layer
-FROM dev-base as dev-sim
-RUN wget https://packages.osrfoundation.org/gazebo.gpg -O /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable jammy main" \
-    > /etc/apt/sources.list.d/gazebo-stable.list \
-    && apt-get update && apt-get install -y \
-    libgz-transport13-dev \
-    libgz-msgs10-dev \
-    && apt-get clean
 
 CMD ["/bin/bash"]
