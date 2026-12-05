@@ -9,6 +9,8 @@
 #include "StateTracker.hpp"
 #include "dv_msgs.pb.h"
 
+#include "LidarFilter.hpp"
+
 namespace perception {
 
   constexpr float CONE_HEIGHT_M = 0.23495f;
@@ -46,6 +48,11 @@ namespace perception {
       std::shared_ptr<dv_msgs::Cones> classify(std::shared_ptr<dv_msgs::Cones> cones,
                                                const std::map<std::string, std::shared_ptr<const std::vector<core::ConeDetection>>>& detections,
                                                const std::string& frame_id);
+
+
+      std::shared_ptr<dv_msgs::Cones> classifyWithReflectivity(const UnclassifiedCones& unclassifiedCones);
+
+
 
     private:
       std::map<std::string, CameraModel> _cameras;

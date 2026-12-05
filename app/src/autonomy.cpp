@@ -71,18 +71,40 @@ void Autonomy::_run() {
     const auto cloud = perception::deskew_cloud(*last_scan, StateTracker::instance().odom_twist(), T_base_lidar);
     log_foxglove_only(cloud, "perception/deskewed_points");
 
-    std::shared_ptr<dv_msgs::Cones> cones = perception::filter_cloud(*cloud);
-    cones = _classifier.classify(cones, StateTracker::instance().camera_detections_at(scan_ns), last_scan->frame_id());
-    perception::color_cones_from_sim_ground_truth(*cones, T_base_lidar);
+    perception::UnclassifiedCones unclassifiedCones = perception::filter_cloud(*cloud);
+
+    #if HOOTL_ENABLED
+    std::vector<core::LidarPoint> cone_points;
+    for (const auto& cone : unclassifiedCones.cones) {
+      cone_points.insert(cone_points.end(), cone.points.begin(), cone.points.end());
+    }
+    auto cone_cloud = core::to_cloud(cone_points, *cloud);
+    core::log_mcap_only(cone_cloud, "perception/cone_cluster_points");
+    #endif
+    
+    std::shared_ptr<dv_msgs::Cones> cones = _cone_classifier->classifyWithReflectivity(unclassifiedCones);
     render_cones(cones, "filtered_cones", "os_sensor");
 
-        // Get odometry pose for the scan
+    auto cones_camera = std::make_shared<dv_msgs::Cones>(*cones);
+    for (auto& cone : *cones_camera->mutable_cones()) {
+      cone.set_color(dv_msgs::Cones::UNKNOWN);
+      cone.set_color_confidence(0.0f);
+    }
+    cones_camera = _cone_classifier->classify(cones_camera, StateTracker::instance().camera_detections_at(scan_ns), last_scan->frame_id());
+    perception::color_cones_from_sim_ground_truth(*cones_camera, T_base_lidar);
+    //render_cones(cones_camera, "filtered_cones", "os_sensor");
+
+    // Temporary debug logs to gather data for combining camera+reflectivity evidence
+    core::log_mcap_only(cones, "perception/reflectivity_cones");
+    core::log_mcap_only(cones_camera, "perception/camera_cones");
+
+    // Get odometry pose for the scan
     const auto pose = StateTracker::instance().odom_pose(scan_ns, ODOM_TIMEOUT);
     if (!pose) {
       spdlog::warn("Autonomy: no odom pose for scan at {} ns, skipping SLAM", scan_ns);
       continue;
     }
-
+    
     // Perform SLAM update with the filtered cones
     const auto map = _slam->update(*cones, scan_ns, *pose, T_base_lidar);
     if (!map) continue;

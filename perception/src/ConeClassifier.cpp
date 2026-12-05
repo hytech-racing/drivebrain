@@ -7,10 +7,12 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
+#include <algorithm>
+#include <numeric>
 #include <spdlog/spdlog.h>
 #include "FoxgloveServer.hpp"
-#include "LidarFilter.hpp"
 #include "Telemetry.hpp"
+#include "ReflectivityClassifierModel.hpp"
 
 namespace perception {
 namespace {
@@ -292,5 +294,76 @@ namespace {
 
         return cones;
     }
+
+
+    std::shared_ptr<dv_msgs::Cones> ConeClassifier::classifyWithReflectivity(const UnclassifiedCones& unclassifiedCones) {
+
+        auto cones = std::make_shared<dv_msgs::Cones>();
+
+        for (const auto& unclassifiedCone : unclassifiedCones.cones) {
+            auto* cone = cones->add_cones();
+
+
+            const int nbins = 7;
+            float zmin = unclassifiedCone.points[0].z;
+            float zmax = unclassifiedCone.points[0].z;
+
+            for (const auto& pt : unclassifiedCone.points) {
+                zmin = std::min(zmin, pt.z);
+                zmax = std::max(zmax, pt.z);
+            }
+
+            const float step = (zmax-zmin) / nbins;
+
+            std::array<float, nbins*2> features;
+            
+            for (std::size_t i=0; i<nbins; i++) {
+                std::vector<float> bin_reflectivities;
+                for (const auto& pt : unclassifiedCone.points) {
+                    if (((zmin + step*i) <= pt.z && pt.z < (zmin + step*(i+1))) || (i+1 == nbins && pt.z == zmax)) {
+                        bin_reflectivities.push_back(pt.r);
+                    }
+                }
+
+                features[i+nbins] = bin_reflectivities.size();
+
+                if (bin_reflectivities.empty()) {features[i] = 0; continue;}
+
+                int n = std::ceil(bin_reflectivities.size()/4.0);
+                std::nth_element(
+                    bin_reflectivities.begin(),
+                    bin_reflectivities.begin() + n,
+                    bin_reflectivities.end(),
+                    std::greater<float>()
+                );
+
+                features[i] = std::accumulate(bin_reflectivities.begin(), bin_reflectivities.begin()+n, 0.0f) / n;
+            }
+
+
+            float p_yellow = ReflectivityClassifierModel::predictYellow(features);
+
+            if (p_yellow >= 0.5) {
+                cone->set_color(dv_msgs::Cones::YELLOW);
+                cone->set_color_confidence(p_yellow);
+            } else {
+                cone->set_color(dv_msgs::Cones::BLUE);
+                cone->set_color_confidence(1-p_yellow);
+            }
+
+            auto* position = cone->mutable_position();
+            position->set_x(unclassifiedCone.position.x);
+            position->set_y(unclassifiedCone.position.y);
+            position->set_z(unclassifiedCone.position.z);
+
+        }
+
+        cones->set_timestamp_us(unclassifiedCones.timestamp_us);
+
+        return cones;
+    }
+
+
+
 
 }

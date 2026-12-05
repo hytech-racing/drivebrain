@@ -24,8 +24,8 @@ LIDAR_SOCKET_PORT: int = 1155
 
 INPUT_TIMEOUT: float = 1.0 # secs
 
-POINT_DTYPE = np.dtype([('x', '<f4'), ('y', '<f4'), ('z', '<f4')])
-POINT_STRIDE: int = POINT_DTYPE.itemsize  # 12
+POINT_DTYPE = np.dtype([('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('r', '<f4')])
+POINT_STRIDE: int = POINT_DTYPE.itemsize
 
 def _all_finite(msg) -> bool:
     """A single NaN/inf input poisons the integrator and RK4 state for the rest of the run"""
@@ -136,6 +136,7 @@ class SimComms:
         buf['x'] = pts[:, 0]
         buf['y'] = pts[:, 1]
         buf['z'] = pts[:, 2]
+        buf['r'] = 0.0
 
         PEF = PackedElementField
         msg = PointCloud(
@@ -144,6 +145,7 @@ class SimComms:
             fields=[PEF(name="x", offset=0, type=PEF.FLOAT32),
                     PEF(name="y", offset=4, type=PEF.FLOAT32),
                     PEF(name="z", offset=8, type=PEF.FLOAT32),
+                    PEF(name="r", offset=12, type=PEF.FLOAT32)
             ],
             data=buf.tobytes(),
         )

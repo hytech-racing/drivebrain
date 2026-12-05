@@ -32,7 +32,7 @@ def find_mcap_cli() -> str | None:
     return str(bundled) if bundled.is_file() else shutil.which("mcap")
 
 
-RANGE_TOPIC = "ouster/range"
+FRAME_TOPIC = "ouster/frame"
 POINTS_TOPIC = "ouster/points"
 MAX_FRAME_BYTES = 512 * 1024 * 1024
 STRIP_TOPIC_PREFIXES = ("blackfly_", "ouster/", "slam/", "slam_")
@@ -86,6 +86,11 @@ def decode_ranges(data: bytes, width: int, height: int) -> np.ndarray:
     return np.cumsum(differences, dtype=np.uint32).reshape(height, width)
 
 
+def decode_reflectivity(data: bytes, width: int, height: int) -> np.ndarray:
+    """Undo Zstd for reflectivity data"""
+    return np.frombuffer(decompressed_bytes(data, width * height), dtype=np.uint8).reshape(height, width)
+
+
 def decode_proto(factory: DecoderFactory, schema, channel, data: bytes):
     if schema is None or schema.encoding != "protobuf" or channel.message_encoding != "protobuf":
         raise ValueError(f"{channel.topic} does not have a protobuf schema")
@@ -97,7 +102,7 @@ def calibration_lut(metadata_json: str):
     """Use the sensor's own metadata to map range pixels into XYZ points."""
     info = core.SensorInfo(metadata_json)
     # This matches C++ XYZLut(info, true) and cartesianT<float>.
-    return core.XYZLutFloat(info, use_extrinsics=True)
+    return core.XYZLutFloat(info)
 
 
 def pointcloud_schema(message_class=PointCloud) -> bytes:
@@ -338,7 +343,7 @@ def convert(
                             payload = image.SerializeToString()
                             counts["cameras"] += 1
 
-                    elif topic == RANGE_TOPIC:
+                    elif topic == FRAME_TOPIC:
                         image = decode_proto(decoder_factory, schema, channel, payload)
                         if image.encoding:
                             raise ValueError(f"unexpected range encoding {image.encoding!r}")
@@ -347,17 +352,33 @@ def convert(
                                 f"range size {image.width}x{image.height} differs "
                                 f"from calibration {lut.w}x{lut.h}"
                             )
-                        ranges = decode_ranges(image.data, image.width, image.height)
+                        if len(image.data) < 4:
+                            raise ValueError("ouster/frame payload too short")
+                        range_len = int.from_bytes(image.data[:4], "little")
+                        if 4 + range_len > len(image.data):
+                            raise ValueError("ouster/frame range length out of bounds")
+                        compressed_ranges = image.data[4 : 4 + range_len]
+                        compressed_refl = image.data[4 + range_len :]
+                        
+                        ranges = decode_ranges(compressed_ranges, image.width, image.height)
                         xyz = lut(ranges)
+
+                        refl = decode_reflectivity(compressed_refl, image.width, image.height)
+
                         # A zero range means no return. Keep every real return.
-                        points = np.ascontiguousarray(xyz[ranges != 0], dtype="<f4")
+                        mask = ranges != 0
+                        points = np.ascontiguousarray(
+                            np.hstack((xyz[mask], refl[mask].astype("<f4")[:, None])),
+                            dtype="<f4"
+                        )
+                        
                         cloud = PointCloud()
                         cloud.timestamp.seconds = image.timestamp.seconds
                         cloud.timestamp.nanos = image.timestamp.nanos
                         cloud.frame_id = image.frame_id or "os_sensor"
                         cloud.pose.orientation.w = 1.0
-                        cloud.point_stride = 12
-                        for offset, name in enumerate(("x", "y", "z")):
+                        cloud.point_stride = 16
+                        for offset, name in enumerate(("x", "y", "z", "r")):
                             field = cloud.fields.add()
                             field.name = name
                             field.offset = offset * 4

@@ -5,7 +5,6 @@ add_library(drivebrain_perception
     src/ConeClassifier.cpp
     src/PointCloudDeskew.cpp
     src/SimConeColors.cpp
-    src/ConeClassifier.cpp
 )
 
 target_include_directories(drivebrain_perception PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
