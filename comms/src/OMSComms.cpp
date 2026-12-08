@@ -165,6 +165,6 @@ void OMSComms::_log_frame(const OMSFrame& frame) {
   st->set_status_ok(bit(15));
   st->set_info_bits(frame.status >> 16);
 
-  core::log(msg);
+  // We don't call core::log, since handle_receive_protobuf_message does that for OMS frames
   core::StateTracker::instance().handle_receive_protobuf_message(msg);
 }

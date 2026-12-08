@@ -76,6 +76,7 @@ bool SimComms::close() {
     if (!_running.exchange(false)) return false;
     if (_veh_recv_thread.joinable()) _veh_recv_thread.join();
     if (_lidar_recv_thread.joinable()) _lidar_recv_thread.join();
+    _veh_data_send_socket.close();
     _veh_data_recv_socket.close();
     _lidar_socket.close();
     return true;
@@ -135,6 +136,9 @@ bool SimComms::_setup_send_socket(zmq::socket_t& s, uint16_t port) {
     try {
         s = zmq::socket_t(_ctx, zmq::socket_type::push);
         s.set(zmq::sockopt::sndhwm, 10);
+        /* Telemetry is fire-and-forget. With the default linger (-1) zmq_ctx_term()
+           waits forever for queued messages when nothing is consuming the sim side. */
+        s.set(zmq::sockopt::linger, 0);
         s.connect(endpoint(port));
     } catch (const zmq::error_t& e) {
         spdlog::error("SimComms: failed to connect send socket: {}", e.what());

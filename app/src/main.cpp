@@ -78,7 +78,7 @@ int main(int argc, char* argv[]) {
     try {
         DrivebrainApp app(json_file.value(), dbc_file.value());
         app.run();
-        spdlog::info("Drivebrain app created");
+        spdlog::info("Drivebrain stopped");
 
     } catch (const std::exception& e) {
         spdlog::error("Error in main: {}", e.what());
