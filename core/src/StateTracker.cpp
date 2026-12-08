@@ -9,7 +9,18 @@
 
 using namespace core;
 
-StateTracker::StateTracker() {
+namespace {
+  constexpr double sample_rate_hz = 1000.0;
+  constexpr double accel_filter_cutoff_hz = 10.0;
+  constexpr double max_accel_m_ss = 20;
+}
+
+StateTracker::StateTracker()
+    : _low_pass_filters{
+        core::ButterworthLowPass2(sample_rate_hz, accel_filter_cutoff_hz),
+        core::ButterworthLowPass2(sample_rate_hz, accel_filter_cutoff_hz),
+        core::ButterworthLowPass2(sample_rate_hz, accel_filter_cutoff_hz)} 
+{
     const auto mount = [](const std::string& name) {
         return FoxgloveServer::instance().get_param<float>("static_transforms/" + name).value();
     };
@@ -88,6 +99,28 @@ void StateTracker::handle_receive_protobuf_message(std::shared_ptr<google::proto
         auto in_msg = std::static_pointer_cast<hytech_msgs::OMSData>(msg);
         const uint64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
+        
+        std::array<float, 3> raw_acc_data = {
+            in_msg->acc_m_ss().x(),
+            in_msg->acc_m_ss().y(),
+            in_msg->acc_m_ss().z()
+        };    
+        std::array<float, 3> filtered_acc_data;
+        for (int i = 0; i < 3; i++) {
+            float accel = raw_acc_data[i];
+            if (accel < -max_accel_m_ss) {
+                accel = -max_accel_m_ss;
+            } else if (accel > max_accel_m_ss) {
+                accel = max_accel_m_ss;
+            }
+            accel = _median_filters[i].step(accel);
+            accel = _low_pass_filters[i].step(accel);
+            filtered_acc_data[i] = accel;
+        }
+        in_msg->mutable_filtered_acc_m_ss()->set_x(filtered_acc_data[0]);
+        in_msg->mutable_filtered_acc_m_ss()->set_y(filtered_acc_data[1]);
+        in_msg->mutable_filtered_acc_m_ss()->set_z(filtered_acc_data[2]);
+        core::log(in_msg);
         _odometry.update(*in_msg, now_ns);
     } else if (msg->GetDescriptor() == hytech_msgs::VCRData_s::descriptor()) {
         auto in_msg = std::static_pointer_cast<hytech_msgs::VCRData_s>(msg);

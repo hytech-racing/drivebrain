@@ -24,6 +24,8 @@
 #include "FzEstimator.h"
 #include "SteeringEstimator.h"
 #include "Odometry.hpp"
+#include "MedianFilter.hpp"
+#include "ButterworthLowPass2.hpp"
 
 /**
  * The state tracker acts as a thread-safe translation unit
@@ -540,5 +542,8 @@ namespace core {
             estimation::FzEstimator _fz_estimator;
 
             estimation::SteeringEstimator _steering_estimator;
+
+            std::array<ButterworthLowPass2, 3> _low_pass_filters;
+            std::array<MedianFilter<10>, 3> _median_filters;
     };
 }
