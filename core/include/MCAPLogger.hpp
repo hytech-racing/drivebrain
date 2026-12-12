@@ -6,6 +6,8 @@
 #include <condition_variable>
 #include <atomic>
 #include <cassert>
+#include <queue> 
+#include <chrono>
 #include <mcap/writer.hpp>
 #include <google/protobuf/descriptor.pb.h>
 #include <foxglove/websocket/base64.hpp>
