@@ -46,6 +46,23 @@ inline void log_foxglove_only(std::shared_ptr<const google::protobuf::Message> m
 }
 
 /**
+ * Logs json on a topic without needing a protobuf message.
+ * 
+ * This method cannot log JSON with different schemas under the same topic.
+ * For instance, if `{"a": 5, "b": 6}` is logged under "myTopic", 
+ * `{"a": 8, "b": 20}` can be logged under the same topic, but not `{"a": "hello"}`. 
+ *
+ * If possible, create a protobuf in HT_proto and call `core::log` instead.
+ *
+ * @param topic topic to log on
+ * @param msg the json to log
+ */
+inline void log_json(const std::string& topic, nlohmann::json msg) {
+    MCAPLogger::instance().log_json(msg, topic);
+    FoxgloveServer::instance().send_live_telem_json(msg, topic);
+}
+
+/**
  * Publishes a parent <- child transform on the tf topic
  *
  * @param parent_frame_id the parent frame

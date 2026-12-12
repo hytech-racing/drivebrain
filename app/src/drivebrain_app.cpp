@@ -341,6 +341,10 @@ void DrivebrainApp::_loop() {
     std::shared_ptr<hytech_msgs::McapInfo> mcap_info = std::make_shared<hytech_msgs::McapInfo>();
     mcap_info->set_current_mcap(logile_name);
     core::log(mcap_info);
+    nlohmann::json msg;
+    msg["debug_field_1"] = 2;
+    msg["debug_field_55"] = 5;
+    core::log_json("DebugTopic", msg);
 
     // Check for loop overruns
     auto now = std::chrono::steady_clock::now();

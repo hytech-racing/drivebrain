@@ -106,6 +106,8 @@ namespace core {
              */
             void send_live_telem_msg(std::shared_ptr<const google::protobuf::Message> msg, const std::string& topic = { });
 
+            void send_live_telem_json(const nlohmann::json& msg, const std::string& topic = { });
+
             /**
              * Registers a callback function to be run whenever a parameter is updated in Foxglove.
              * @param The function to be reigstered, which takes the form of (const string, param) -> void
@@ -151,6 +153,8 @@ namespace core {
 
             /* Drains the broadcast queue and sends to clients. */
             void _broadcast_loop();
+
+            void _send_msg(core::OutgoingMsg out);
 
             /* Singleton move semantics */
             FoxgloveServer(const FoxgloveServer&) = delete;
