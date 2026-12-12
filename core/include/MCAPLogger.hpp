@@ -15,11 +15,16 @@
 #include <spdlog/spdlog.h>
 
 namespace core {
+    enum class PayloadEncoding { 
+        Protobuf, 
+        Json 
+    };
 
     struct RawMessage_s {
         std::string serialized_data;
-        std::string message_name; // topic
-        std::string type_name;
+        std::string topic;
+        PayloadEncoding encoding;
+        std::string type_name; // protobuf message type name; empty for JSON
         mcap::Timestamp log_time;
     };
 
@@ -105,7 +110,16 @@ namespace core {
              * @param topic topic to log on, defaults to the message type name. A new topic gets its channel on first use.
              * @return 0 on success, negative err code on failure
              */
-            int log_msg(MsgType message, const std::string &topic = ""); 
+            int log_msg(MsgType message, const std::string &topic = "");
+
+            /**
+             * Logs a JSON message to the current MCAP file
+             *
+             * @param message the JSON message to be logged
+             * @param topic topic to log on. A new topic gets its JSON schema and channel on first use.
+             * @return 0 on success, negative err code on failure
+             */
+            int log_json(const nlohmann::json &message, const std::string &topic);
 
             /**
              * Logs the json params to the current MCAP file
@@ -124,8 +138,16 @@ namespace core {
              * Spawned by thread, loops until end of program life or error occurs. 
              * Logs all queued messages to a file. 
              */
-            void _handle_log_to_file();  
-            
+            void _handle_log_to_file();
+
+            /**
+             * Queues a message for the logging thread.
+             *
+             * @param message the message to queue
+             * @return 0 on success, negative err code on failure
+             */
+            int _enqueue_message(RawMessage_s message, bool log_when_inactive);
+
             /**
              * Logs the git metadata of the running build to the GitMetadata topic
              *
@@ -156,7 +178,6 @@ namespace core {
             mcap::McapWriterOptions _options;
             
             /* State */
-            nlohmann::json _params_schema_json;
             nlohmann::json _initial_params;
             std::unordered_map<std::string, uint32_t> _name_to_id_map;
             std::unordered_map<std::string, uint16_t> _type_to_schema_id_map;

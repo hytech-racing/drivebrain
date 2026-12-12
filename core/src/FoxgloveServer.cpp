@@ -1,3 +1,4 @@
+#include <JsonSchema.hpp>
 #include <FoxgloveServer.hpp>
 #include <StateTracker.hpp>
 #include <foxglove/websocket/parameter.hpp>
@@ -339,6 +340,33 @@ void core::FoxgloveServer::send_live_telem_msg(std::shared_ptr<const google::pro
     out.channel_id = msg_chan_id;
     out.timestamp = nanosecondsSinceEpoch();
     out.data = msg->SerializeAsString();
+    _send_msg(std::move(out));
+}
+
+void core::FoxgloveServer::send_live_telem_json(const nlohmann::json& msg, const std::string& topic) {
+    foxglove::ChannelId msg_chan_id;
+    {
+        std::unique_lock lock(_channel_mutex);
+        auto channel = _name_to_id_map.find(topic);
+        if (channel == _name_to_id_map.end()) {
+            foxglove::ChannelWithoutId server_channel;
+            server_channel.topic = topic;
+            server_channel.encoding = "json";
+            server_channel.schemaName = topic;
+            server_channel.schema = foxglove::base64Encode(core::json_schema(msg).dump());
+            channel = _name_to_id_map.emplace(topic, _server->addChannels({server_channel})[0]).first;
+        }
+        msg_chan_id = channel->second;
+    }
+
+    OutgoingMsg out;
+    out.channel_id = msg_chan_id;
+    out.timestamp = nanosecondsSinceEpoch();
+    out.data = msg.dump();
+    _send_msg(std::move(out));
+}
+
+void core::FoxgloveServer::_send_msg(core::OutgoingMsg out) {
     {
         std::unique_lock lock(_send_mutex);
         if (_send_queue.size() >= MAX_SEND_QUEUE) {
