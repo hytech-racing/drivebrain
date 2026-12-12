@@ -15,11 +15,16 @@
 #include <spdlog/spdlog.h>
 
 namespace core {
+    enum class PayloadEncoding { 
+        Protobuf, 
+        Json 
+    };
 
     struct RawMessage_s {
         std::string serialized_data;
-        std::string message_name; // topic
-        std::string type_name;
+        std::string topic;
+        PayloadEncoding encoding;
+        std::string type_name; // protobuf message type name; empty for JSON
         mcap::Timestamp log_time;
     };
 
@@ -67,13 +72,14 @@ namespace core {
               _s_instance.store(nullptr, std::memory_order_release);
               spdlog::info("Msg logger singleton instance released");
             }
-            
+
             /**
-             * Opens a new mcap file by adding options and all protobuf schema
-             * 
+             * Opens a new mcap file by adding options and all protobuf schema; then,
+             * kicks off the message logging & param logging thread and begins writing to a log file.
+             *
              * @return 0 on success, negative err code on failure
              */
-            int open_new_mcap();
+            int start();
 
             /**
              * Closes the current mcap file. Only runs if there is a file open. 
@@ -82,21 +88,10 @@ namespace core {
             int close_active_mcap();
 
             /**
-             * Adds params schema to allow for parameter logging
-             * @return 0 on success, negative err code on failure
-             */
-            int add_params_schema();
-
-            /**
              * Fetches the current logger status
              * @return A tuple containing the name of the file being logged to, and whether or not the logging process is active
             */
             std::tuple<std::string, bool> status();
-
-            /**
-             * Kicks off the message logging & param logging thread and begins writing to a log file.
-            */
-            void init_logging();
 
             /**
              * Logs a protobuf message to the current MCAP file
@@ -105,7 +100,16 @@ namespace core {
              * @param topic topic to log on, defaults to the message type name. A new topic gets its channel on first use.
              * @return 0 on success, negative err code on failure
              */
-            int log_msg(MsgType message, const std::string &topic = ""); 
+            int log_msg(MsgType message, const std::string &topic = "");
+
+            /**
+             * Logs a JSON message to the current MCAP file
+             *
+             * @param message the JSON message to be logged
+             * @param topic topic to log on. A new topic gets its JSON schema and channel on first use.
+             * @return 0 on success, negative err code on failure
+             */
+            int log_json(const nlohmann::json &message, const std::string &topic);
 
             /**
              * Logs the json params to the current MCAP file
@@ -124,14 +128,15 @@ namespace core {
              * Spawned by thread, loops until end of program life or error occurs. 
              * Logs all queued messages to a file. 
              */
-            void _handle_log_to_file();  
-            
+            void _handle_log_to_file();
+
             /**
-             * Logs the git metadata of the running build to the GitMetadata topic
+             * Queues a message for the logging thread.
              *
+             * @param message the message to queue
              * @return 0 on success, negative err code on failure
              */
-            int _log_git_metadata();
+            int _enqueue_message(RawMessage_s message);
 
             /* Singleton move semantics */
             MCAPLogger(const MCAPLogger&) = delete;
@@ -156,7 +161,6 @@ namespace core {
             mcap::McapWriterOptions _options;
             
             /* State */
-            nlohmann::json _params_schema_json;
             nlohmann::json _initial_params;
             std::unordered_map<std::string, uint32_t> _name_to_id_map;
             std::unordered_map<std::string, uint16_t> _type_to_schema_id_map;

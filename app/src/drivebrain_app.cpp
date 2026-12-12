@@ -71,8 +71,7 @@ void DrivebrainApp::run() {
   core::FoxgloveServer::create(_json_params_path);
   core::StateTracker::create();
 
-  core::MCAPLogger::instance().open_new_mcap();
-  core::MCAPLogger::instance().init_logging();
+  core::MCAPLogger::instance().start();
 
   spdlog::info("Constructed logging singletons");
   _tegrastats = std::make_unique<core::Tegrastats>();

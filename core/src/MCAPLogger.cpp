@@ -3,6 +3,7 @@
 #include <mutex>
 #include <fstream>
 
+#include <JsonSchema.hpp>
 #include <MCAPLogger.hpp>
 #include "version.h"
 
@@ -96,35 +97,6 @@ static nlohmann::json git_metadata() {
     };
 }
 
-static nlohmann::json generate_json_schema(const nlohmann::json& obj) {
-    nlohmann::json schema;
-    
-    if (obj.is_object()) {
-        schema["type"] = "object";
-        schema["properties"] = nlohmann::json::object();
-        for (auto& [key, value] : obj.items()) {
-            schema["properties"][key] = generate_json_schema(value);
-        }
-    } else if (obj.is_array()) {
-        schema["type"] = "array";
-        if (!obj.empty()) {
-            schema["items"] = generate_json_schema(obj[0]);
-        }
-    } else if (obj.is_boolean()) {
-        schema["type"] = "boolean";
-    } else if (obj.is_number_integer()) {
-        schema["type"] = "integer";
-    } else if (obj.is_number_float()) {
-        schema["type"] = "number";
-    } else if (obj.is_string()) {
-        schema["type"] = "string";
-    } else if (obj.is_null()) {
-        schema["type"] = "null";
-    }
-    
-    return schema;
-}
- 
 /****************************************************************
  * PUBLIC CLASS METHOD IMPLEMENTATIONS
  ****************************************************************/
@@ -150,7 +122,12 @@ void core::MCAPLogger::destroy() {
     }
 }
 
-int core::MCAPLogger::open_new_mcap() {
+int core::MCAPLogger::start() {
+    if (_logging) {
+        spdlog::info("MCAP Logger has already started");
+        return 0;
+    }
+
 #if HOOTL_ENABLED
     /* Sim runs log next to the checkout, in the dir the app passes in */
     const std::string dir = _base_dir;
@@ -186,29 +163,16 @@ int core::MCAPLogger::open_new_mcap() {
 
     spdlog::info("Successfully added message descriptions to mcap");
 
-    mcap::Schema config_schema("drivebrain_configuration", "jsonschema", _params_schema_json.dump());
-    _writer.addSchema(config_schema);
-    mcap::Channel config_channel("drivebrain_configuration", "json", config_schema.id);
-    _writer.addChannel(config_channel);
-    _name_to_id_map["drivebrain_configuration"] = config_channel.id;
-    _type_to_schema_id_map["drivebrain_configuration"] = config_schema.id;
+    {
+        std::lock_guard lock(_input_buffer_mutex);
+        _logging = true;
+    }
+    _msg_log_thread = std::thread([this]() { _handle_log_to_file(); });
+    spdlog::info("Msg log thread spawned");
 
     log_params(_initial_params);
+    log_json(git_metadata(), "GitMetadata");
 
-    spdlog::info("Successfully added params schema");
-
-    const nlohmann::json git_metadata_json = git_metadata();
-    mcap::Schema git_schema("GitMetadata", "jsonschema", generate_json_schema(git_metadata_json).dump());
-    _writer.addSchema(git_schema);
-    mcap::Channel git_channel("GitMetadata", "json", git_schema.id);
-    _writer.addChannel(git_channel);
-    _name_to_id_map["GitMetadata"] = git_channel.id;
-    _type_to_schema_id_map["GitMetadata"] = git_schema.id;
-
-    _log_git_metadata();
-
-    spdlog::info("Successfully added git metadata schema");
-    
     return 0;
 }
 
@@ -217,30 +181,27 @@ int core::MCAPLogger::close_active_mcap() {
     return 0;
 }
 
-void core::MCAPLogger::init_logging() {
-    {
-        std::lock_guard lock(_input_buffer_mutex);
-        _logging = true;
-    }
-    _msg_log_thread = std::thread([this]() { _handle_log_to_file(); });
-    spdlog::info("Msg log thread spawned");
-}
-
 int core::MCAPLogger::log_msg(core::MsgType message, const std::string &topic) {
     mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    RawMessage_s new_message; 
+    RawMessage_s new_message;
     new_message.log_time = log_time;
-    new_message.serialized_data = message->SerializeAsString(); 
+    new_message.serialized_data = message->SerializeAsString();
+    new_message.encoding = PayloadEncoding::Protobuf;
     new_message.type_name = message->GetDescriptor()->name();
-    new_message.message_name = topic.empty() ? new_message.type_name : topic;
-    {
-        std::unique_lock lock(_input_buffer_mutex);
-        if (!_logging) return -1; // Logging is not active, return an error code
-        _input_buffer.push_back(std::move(new_message)); 
-        _input_buffer_cv.notify_one(); 
-   }
+    new_message.topic = topic.empty() ? new_message.type_name : topic;
 
-    return 0;
+    return _enqueue_message(std::move(new_message));
+}
+
+int core::MCAPLogger::log_json(const nlohmann::json &message, const std::string &topic) {
+    mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    RawMessage_s new_message;
+    new_message.log_time = log_time;
+    new_message.serialized_data = message.dump();
+    new_message.encoding = PayloadEncoding::Json;
+    new_message.topic = topic;
+
+    return _enqueue_message(std::move(new_message));
 }
 
 /****************************************************************
@@ -250,7 +211,14 @@ core::MCAPLogger::MCAPLogger(const std::string &base_dir, const mcap::McapWriter
     std::fstream raw_param_file(params_file);
     nlohmann::json params_config = nlohmann::json::parse(raw_param_file);
     _initial_params = params_config; // Used in open_new_mcap to log initial params
-    _params_schema_json = generate_json_schema(params_config);
+}
+
+int core::MCAPLogger::_enqueue_message(RawMessage_s message) {
+    std::unique_lock lock(_input_buffer_mutex);
+    if (!_logging) return -1;
+    _input_buffer.push_back(std::move(message));
+    _input_buffer_cv.notify_one();
+    return 0;
 }
 
 void core::MCAPLogger::_handle_log_to_file() {
@@ -275,12 +243,19 @@ void core::MCAPLogger::_handle_log_to_file() {
             msg_to_log.logTime = msg.log_time;
             msg_to_log.publishTime = msg.log_time;
 
-            auto channel = _name_to_id_map.find(msg.message_name);
+            auto channel = _name_to_id_map.find(msg.topic);
             if (channel == _name_to_id_map.end()) {
-                // first message on this topic, add a channel for it with its message type's schema
-                mcap::Channel new_channel(msg.message_name, "protobuf", _type_to_schema_id_map[msg.type_name]);
-                _writer.addChannel(new_channel);
-                channel = _name_to_id_map.emplace(msg.message_name, new_channel.id).first;
+                if (msg.encoding == PayloadEncoding::Protobuf) {
+                    mcap::Channel new_channel(msg.topic, "protobuf", _type_to_schema_id_map[msg.type_name]);
+                    _writer.addChannel(new_channel);
+                    channel = _name_to_id_map.emplace(msg.topic, new_channel.id).first;
+                } else {
+                    mcap::Schema schema(msg.topic, "jsonschema", core::json_schema(nlohmann::json::parse(msg.serialized_data)).dump());
+                    _writer.addSchema(schema);
+                    mcap::Channel new_channel(msg.topic, "json", schema.id);
+                    _writer.addChannel(new_channel);
+                    channel = _name_to_id_map.emplace(msg.topic, new_channel.id).first;
+                }
             }
             msg_to_log.channelId = channel->second;
             auto write_res = _writer.write(msg_to_log);
@@ -290,35 +265,5 @@ void core::MCAPLogger::_handle_log_to_file() {
 }   
 
 int core::MCAPLogger::log_params(nlohmann::json params) {
-    mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-
-    RawMessage_s msg;
-    msg.log_time = log_time;
-    msg.serialized_data = params.dump();
-    msg.message_name = "drivebrain_configuration";
-    {
-        std::unique_lock lock(_input_buffer_mutex);
-        _input_buffer.push_back(std::move(msg));
-        _input_buffer_cv.notify_one();
-    }
-
-    return 0;
+    return log_json(params, "drivebrain_configuration");
 }
-
-int core::MCAPLogger::_log_git_metadata() {
-    mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-
-    RawMessage_s msg;
-    msg.log_time = log_time;
-    msg.serialized_data = git_metadata().dump();
-    msg.type_name = "GitMetadata";
-    msg.message_name = "GitMetadata";
-    {
-        std::unique_lock lock(_input_buffer_mutex);
-        _input_buffer.push_back(std::move(msg));
-        _input_buffer_cv.notify_one();
-    }
-
-    return 0;
-}
-
