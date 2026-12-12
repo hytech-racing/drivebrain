@@ -269,6 +269,11 @@ int core::MCAPLogger::log_params(nlohmann::json params) {
     msg.serialized_data = params.dump();
     msg.encoding = PayloadEncoding::Json;
     msg.topic = "drivebrain_configuration";
+    {
+        std::unique_lock lock(_input_buffer_mutex);
+        _input_buffer.push_back(std::move(msg));
+        _input_buffer_cv.notify_one();
+    }
 
     return 0;
 }
@@ -281,6 +286,11 @@ int core::MCAPLogger::_log_git_metadata() {
     msg.serialized_data = git_metadata().dump();
     msg.encoding = PayloadEncoding::Json;
     msg.topic = "GitMetadata";
+    {
+        std::unique_lock lock(_input_buffer_mutex);
+        _input_buffer.push_back(std::move(msg));
+        _input_buffer_cv.notify_one();
+    }
 
     return 0;
 }
