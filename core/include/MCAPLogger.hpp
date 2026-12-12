@@ -6,8 +6,6 @@
 #include <condition_variable>
 #include <atomic>
 #include <cassert>
-#include <queue> 
-#include <chrono>
 #include <mcap/writer.hpp>
 #include <google/protobuf/descriptor.pb.h>
 #include <foxglove/websocket/base64.hpp>
@@ -72,13 +70,14 @@ namespace core {
               _s_instance.store(nullptr, std::memory_order_release);
               spdlog::info("Msg logger singleton instance released");
             }
-            
+
             /**
-             * Opens a new mcap file by adding options and all protobuf schema
-             * 
+             * Opens a new mcap file by adding options and all protobuf schema; then,
+             * kicks off the message logging & param logging thread and begins writing to a log file.
+             *
              * @return 0 on success, negative err code on failure
              */
-            int open_new_mcap();
+            int start();
 
             /**
              * Closes the current mcap file. Only runs if there is a file open. 
@@ -87,21 +86,10 @@ namespace core {
             int close_active_mcap();
 
             /**
-             * Adds params schema to allow for parameter logging
-             * @return 0 on success, negative err code on failure
-             */
-            int add_params_schema();
-
-            /**
              * Fetches the current logger status
              * @return A tuple containing the name of the file being logged to, and whether or not the logging process is active
             */
             std::tuple<std::string, bool> status();
-
-            /**
-             * Kicks off the message logging & param logging thread and begins writing to a log file.
-            */
-            void init_logging();
 
             /**
              * Logs a protobuf message to the current MCAP file
@@ -146,14 +134,7 @@ namespace core {
              * @param message the message to queue
              * @return 0 on success, negative err code on failure
              */
-            int _enqueue_message(RawMessage_s message, bool log_when_inactive);
-
-            /**
-             * Logs the git metadata of the running build to the GitMetadata topic
-             *
-             * @return 0 on success, negative err code on failure
-             */
-            int _log_git_metadata();
+            int _enqueue_message(RawMessage_s message);
 
             /* Singleton move semantics */
             MCAPLogger(const MCAPLogger&) = delete;

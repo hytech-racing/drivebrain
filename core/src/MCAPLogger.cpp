@@ -122,7 +122,12 @@ void core::MCAPLogger::destroy() {
     }
 }
 
-int core::MCAPLogger::open_new_mcap() {
+int core::MCAPLogger::start() {
+    if (_logging) {
+        spdlog::info("MCAP Logger has already started");
+        return 0;
+    }
+
 #if HOOTL_ENABLED
     /* Sim runs log next to the checkout, in the dir the app passes in */
     const std::string dir = _base_dir;
@@ -158,8 +163,15 @@ int core::MCAPLogger::open_new_mcap() {
 
     spdlog::info("Successfully added message descriptions to mcap");
 
+    {
+        std::lock_guard lock(_input_buffer_mutex);
+        _logging = true;
+    }
+    _msg_log_thread = std::thread([this]() { _handle_log_to_file(); });
+    spdlog::info("Msg log thread spawned");
+
     log_params(_initial_params);
-    _log_git_metadata();
+    log_json(git_metadata(), "GitMetadata");
 
     return 0;
 }
@@ -167,15 +179,6 @@ int core::MCAPLogger::open_new_mcap() {
 int core::MCAPLogger::close_active_mcap() {
     _writer.close(); 
     return 0;
-}
-
-void core::MCAPLogger::init_logging() {
-    {
-        std::lock_guard lock(_input_buffer_mutex);
-        _logging = true;
-    }
-    _msg_log_thread = std::thread([this]() { _handle_log_to_file(); });
-    spdlog::info("Msg log thread spawned");
 }
 
 int core::MCAPLogger::log_msg(core::MsgType message, const std::string &topic) {
@@ -187,7 +190,7 @@ int core::MCAPLogger::log_msg(core::MsgType message, const std::string &topic) {
     new_message.type_name = message->GetDescriptor()->name();
     new_message.topic = topic.empty() ? new_message.type_name : topic;
 
-    return _enqueue_message(std::move(new_message), false);
+    return _enqueue_message(std::move(new_message));
 }
 
 int core::MCAPLogger::log_json(const nlohmann::json &message, const std::string &topic) {
@@ -198,7 +201,7 @@ int core::MCAPLogger::log_json(const nlohmann::json &message, const std::string 
     new_message.encoding = PayloadEncoding::Json;
     new_message.topic = topic;
 
-    return _enqueue_message(std::move(new_message), false);
+    return _enqueue_message(std::move(new_message));
 }
 
 /****************************************************************
@@ -210,9 +213,9 @@ core::MCAPLogger::MCAPLogger(const std::string &base_dir, const mcap::McapWriter
     _initial_params = params_config; // Used in open_new_mcap to log initial params
 }
 
-int core::MCAPLogger::_enqueue_message(RawMessage_s message, bool log_when_inactive) {
+int core::MCAPLogger::_enqueue_message(RawMessage_s message) {
     std::unique_lock lock(_input_buffer_mutex);
-    if (!log_when_inactive && !_logging) return -1;
+    if (!_logging) return -1;
     _input_buffer.push_back(std::move(message));
     _input_buffer_cv.notify_one();
     return 0;
@@ -262,36 +265,5 @@ void core::MCAPLogger::_handle_log_to_file() {
 }   
 
 int core::MCAPLogger::log_params(nlohmann::json params) {
-    mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-
-    RawMessage_s msg;
-    msg.log_time = log_time;
-    msg.serialized_data = params.dump();
-    msg.encoding = PayloadEncoding::Json;
-    msg.topic = "drivebrain_configuration";
-    {
-        std::unique_lock lock(_input_buffer_mutex);
-        _input_buffer.push_back(std::move(msg));
-        _input_buffer_cv.notify_one();
-    }
-
-    return 0;
+    return log_json(params, "drivebrain_configuration");
 }
-
-int core::MCAPLogger::_log_git_metadata() {
-    mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-
-    RawMessage_s msg;
-    msg.log_time = log_time;
-    msg.serialized_data = git_metadata().dump();
-    msg.encoding = PayloadEncoding::Json;
-    msg.topic = "GitMetadata";
-    {
-        std::unique_lock lock(_input_buffer_mutex);
-        _input_buffer.push_back(std::move(msg));
-        _input_buffer_cv.notify_one();
-    }
-
-    return 0;
-}
-
