@@ -2,6 +2,7 @@
 #include <atomic>
 #include <mutex>
 #include <fstream>
+#include <regex>
 
 #include <MCAPLogger.hpp>
 #include "version.h"
@@ -33,12 +34,13 @@ static std::string get_logfile_name(const std::string& dir_path) {
         } 
       }
     }
-  }  catch (const std::filesystem::filesystem_error& e) {
+  } catch (const std::filesystem::filesystem_error& e) {
     spdlog::error("Filesystem error");
     return "sdfsdf.mcap";
   } 
 
-  return std::to_string(max_file_number + 1) + ".mcap";
+  auto git_branch = std::regex_replace(Version::GIT_BRANCH, std::regex("[^a-zA-Z0-9]"), "_");
+  return std::to_string(max_file_number + 1) + "_" + git_branch + ".mcap";
 }
 
 static std::vector<const google::protobuf::FileDescriptor *> get_pb_descriptors(const std::vector<std::string> &filenames) {
