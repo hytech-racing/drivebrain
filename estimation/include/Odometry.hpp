@@ -20,7 +20,7 @@ namespace estimation {
  */
 class Odometry {
 public:
-    /* Reads the sensor mount position from the Odometry block of the config */
+    /* Reads the sensor mount pose from the Odometry block of the config */
     Odometry();
 
     /**
@@ -55,6 +55,7 @@ private:
     void _publish(std::uint64_t timestamp_ns, const Eigen::Isometry2d& pose, const Eigen::Vector3d& twist);
 
     Eigen::Vector2d _position_base_m = Eigen::Vector2d::Zero();
+    Eigen::Rotation2Dd _rotation_base_from_oms{0.0};
 
     mutable std::mutex _mutex;
     mutable std::condition_variable _cv;

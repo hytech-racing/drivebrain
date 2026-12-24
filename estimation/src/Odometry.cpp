@@ -23,6 +23,8 @@ constexpr float MAX_SPEED_KMH = 500.0f;
 Odometry::Odometry() {
     _position_base_m = {core::FoxgloveServer::instance().get_param<float>("Odometry/oms_position_base_x_m").value_or(-1.108f),
                         core::FoxgloveServer::instance().get_param<float>("Odometry/oms_position_base_y_m").value_or(0.0f)};
+    const double yaw_deg = core::FoxgloveServer::instance().get_param<float>("Odometry/oms_yaw_deg").value_or(0.0f);
+    _rotation_base_from_oms = Eigen::Rotation2Dd(yaw_deg * M_PI / 180.0);
 }
 
 bool Odometry::update(const hytech_msgs::OMSData& sample, const std::uint64_t receive_ns) {
@@ -37,7 +39,10 @@ bool Odometry::update(const hytech_msgs::OMSData& sample, const std::uint64_t re
         // an out-of-range or NaN velocity is treated like an invalid status
         const bool speed_plausible = std::abs(sample.motion().vel_x_kmh()) <= MAX_SPEED_KMH &&
                                      std::abs(sample.motion().vel_y_kmh()) <= MAX_SPEED_KMH;
-        Eigen::Vector3d twist(sample.motion().vel_x_kmh() / 3.6, sample.motion().vel_y_kmh() / 3.6,
+        const Eigen::Vector2d v_sensor_base =
+            _rotation_base_from_oms * Eigen::Vector2d(sample.motion().vel_x_kmh() / 3.6,
+                                                      sample.motion().vel_y_kmh() / 3.6);
+        Eigen::Vector3d twist(v_sensor_base.x(), v_sensor_base.y(),
                               sample.rate_hor_deg_s().z() * M_PI / 180.0);
         // velocity at the sensor -> base_link: v_base = v_sensor - w x r
         twist.x() += twist.z() * _position_base_m.y();
