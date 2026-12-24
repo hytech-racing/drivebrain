@@ -69,16 +69,16 @@ void Autonomy::_run() {
     const auto scan = StateTracker::instance().wait_for_scan(last_scan, SCAN_WAIT);
     if (!scan) continue;
     const auto received = std::chrono::steady_clock::now();
-    auto metrics = std::make_shared<hytech_msgs::Metrics>();
+    auto metrics = std::make_shared<hytech_msgs::AutonomyMetrics>();
     auto finish = [&] {
       const auto end = std::chrono::steady_clock::now();
       if (end - received > _period) {
         ++overruns; // processing overruns, excluding scan time
       }
-      metrics->set_autonomy_loop_ms(std::chrono::duration<float, std::milli>(end - start).count());
-      metrics->set_autonomy_processing_ms(std::chrono::duration<float, std::milli>(end - received).count());
-      metrics->set_autonomy_overrun_count(overruns);
-      log(metrics, "autonomy/metrics");
+      metrics->set_loop_ms(std::chrono::duration<float, std::milli>(end - start).count());
+      metrics->set_processing_ms(std::chrono::duration<float, std::milli>(end - received).count());
+      metrics->set_overrun_count(overruns);
+      log(metrics);
     };
     last_scan = scan;
     const uint64_t scan_ns = google::protobuf::util::TimeUtil::TimestampToNanoseconds(last_scan->timestamp());

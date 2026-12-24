@@ -283,7 +283,7 @@ _telem_can->send_message(desired_torque_msg);
 }
 
 void DrivebrainApp::_loop() {
-  auto metrics = std::make_shared<hytech_msgs::Metrics>();
+  auto metrics = std::make_shared<hytech_msgs::ControlMetrics>();
   uint32_t overruns = 0;
   auto loop_time = 0.004;
   std::chrono::microseconds loop_time_ms((int) (loop_time * 1000000.0f));
@@ -292,7 +292,7 @@ void DrivebrainApp::_loop() {
   while(running) {
 
     const auto start = std::chrono::steady_clock::now();
-    metrics->set_control_wakeup_delay_ms(std::chrono::duration<float, std::milli>(start - next_tick).count());
+    metrics->set_wakeup_delay_ms(std::chrono::duration<float, std::milli>(start - next_tick).count());
     next_tick += loop_time_ms;
 
     auto state_and_validity = core::StateTracker::instance().vehicle_state();
@@ -354,9 +354,9 @@ void DrivebrainApp::_loop() {
       next_tick = now;
     }
 
-    metrics->set_control_loop_ms(std::chrono::duration<float, std::milli>(now - start).count());
-    metrics->set_control_overrun_count(overruns);
-    core::log(metrics, "control/metrics");
+    metrics->set_loop_ms(std::chrono::duration<float, std::milli>(now - start).count());
+    metrics->set_overrun_count(overruns);
+    core::log(metrics);
     std::this_thread::sleep_until(next_tick);
   }
 
