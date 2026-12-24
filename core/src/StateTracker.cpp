@@ -53,7 +53,7 @@ void StateTracker::handle_receive_protobuf_message(std::shared_ptr<google::proto
         auto in_msg = std::static_pointer_cast<const foxglove::PointCloud>(msg);
         {
             std::unique_lock lk(_dv_state_mutex);
-            _dv_state.lidar_cloud = in_msg;
+            _dv_state.lidar_cloud.swap(in_msg);
         }
         _dv_state_cv.notify_all();
     } else if (msg->GetDescriptor() == hytech_msgs::VNData::descriptor()) {
@@ -121,23 +121,23 @@ void StateTracker::handle_receive_protobuf_message(std::shared_ptr<google::proto
 }
 
 std::pair<core::VehicleState, bool> StateTracker::vehicle_state() {
-    auto state_is_valid = _validate_timestamps(_timestamp_array);
-
-    VehicleState current_state  = { };
-
+    VehicleState current_state;
+    std::optional<Eigen::Isometry2d> pose_map_from_odom;
     {
-        std::unique_lock lk(_state_mutex);
-        _vehicle_state.state_is_valid = state_is_valid;
+        std::lock_guard lock(_state_mutex);
         current_state = _vehicle_state;
-        if (_pose_map_from_odom) {
-            const Eigen::Isometry2d pose_map = *_pose_map_from_odom * _odometry.latest_pose();
-            const float yaw = std::atan2(pose_map.linear()(1, 0), pose_map.linear()(0, 0));
-            current_state.vehicle_position_map_frame = {static_cast<float>(pose_map.translation().x()), static_cast<float>(pose_map.translation().y()), 0.0f};
-            current_state.vehicle_heading_map_frame_unit_vector = {std::cos(yaw), std::sin(yaw), 0.0f};
-        }
+        current_state.state_is_valid = _validate_timestamps(_timestamp_array);
+        pose_map_from_odom = _pose_map_from_odom;
     }
 
-    return {current_state, state_is_valid};
+    if (pose_map_from_odom) {
+        const Eigen::Isometry2d pose_map = *pose_map_from_odom * _odometry.latest_pose();
+        const float yaw = std::atan2(pose_map.linear()(1, 0), pose_map.linear()(0, 0));
+        current_state.vehicle_position_map_frame = {static_cast<float>(pose_map.translation().x()), static_cast<float>(pose_map.translation().y()), 0.0f};
+        current_state.vehicle_heading_map_frame_unit_vector = {std::cos(yaw), std::sin(yaw), 0.0f};
+    }
+
+    return {current_state, current_state.state_is_valid};
 }
 
 /* 3 scan periods at 20hz: long enough to ride out a dropped scan, short enough to catch a dead sensor */
@@ -185,17 +185,17 @@ void StateTracker::set_pose_map_from_odom(const Eigen::Isometry2d& pose_map_from
 
 void StateTracker::set_dv_path(std::shared_ptr<const std::vector<xyz_vec<float>>> path) {
     std::unique_lock lk(_dv_state_mutex);
-    _dv_state.path = std::move(path);
+    _dv_state.path.swap(path);
 }
 
 void StateTracker::set_cone_observations(std::shared_ptr<const dv_msgs::Cones> cones) {
     std::unique_lock lk(_dv_state_mutex);
-    _dv_state.cone_observations = std::move(cones);
+    _dv_state.cone_observations.swap(cones);
 }
 
 void StateTracker::set_ground_truth_cones(std::shared_ptr<const dv_msgs::Cones> cones) {
     std::unique_lock lk(_dv_state_mutex);
-    _dv_state.ground_truth_cones = std::move(cones);
+    _dv_state.ground_truth_cones.swap(cones);
 }
 
 void StateTracker::set_ground_truth_pose(double x, double y, double yaw) {
@@ -441,7 +441,7 @@ void StateTracker::_update_estimators() {
     fz_estimate->set_fr_fz_estimate(estimates(1));
     fz_estimate->set_rl_fz_estimate(estimates(2));
     fz_estimate->set_rr_fz_estimate(estimates(3));
-        
+
     core::log(fz_estimate);
 
     // Update the steering estimator
@@ -461,43 +461,9 @@ void StateTracker::_update_estimators() {
 
 template <size_t arr_len>
 bool StateTracker::_validate_timestamps(const std::array<std::chrono::microseconds, arr_len> &timestamp_arr) {
-    std::array<std::chrono::microseconds, arr_len> timestamp_array_to_sort;
-    
-    {
-        std::unique_lock lk(_state_mutex);
-        timestamp_array_to_sort = timestamp_arr;
-    }
-
-    auto debug_copy = timestamp_array_to_sort;
-    const std::chrono::microseconds threshold(500000); // 500 milliseconds in microseconds
-
-    // Sort the array
-    std::sort(timestamp_array_to_sort.begin(), timestamp_array_to_sort.end());
-
-    // Check if the range between the smallest and largest timestamps is within the threshold
-    auto min_stamp = timestamp_array_to_sort.front();
-    auto max_stamp = timestamp_array_to_sort.back();
-
-    bool within_threshold = (max_stamp - min_stamp) <= threshold;
-
-    auto curr_time = std::chrono::duration_cast<std::chrono::microseconds>(
+    constexpr auto threshold = std::chrono::milliseconds(500);
+    const auto [oldest, newest] = std::minmax_element(timestamp_arr.begin(), timestamp_arr.end());
+    const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::high_resolution_clock::now().time_since_epoch());
-
-    constexpr std::chrono::seconds debug_print_period(1);
-    
-    bool all_members_received = min_stamp.count() > 0; // count here is the count in microseconds
-    bool last_update_recent_enough =
-        (std::chrono::duration_cast<std::chrono::microseconds>(curr_time - max_stamp)) < threshold;
-
-    // TEMP DEBUG
-    bool valid = within_threshold && all_members_received && last_update_recent_enough;
-    // if (!valid) {
-    //     static int dbg = 0;
-    //     if (dbg++ % 250 == 0) {
-    //         spdlog::warn("[DBG] validate_ts: all_recv={} within_thresh={} recent={} stamps=[{},{},{},{}]",
-    //             all_members_received, within_threshold, last_update_recent_enough,
-    //             debug_copy[0].count(), debug_copy[1].count(), debug_copy[2].count(), debug_copy[3].count());
-    //     }
-    // }
-    return valid;
+    return oldest->count() > 0 && (*newest - *oldest) <= threshold && (now - *newest) < threshold;
 }
