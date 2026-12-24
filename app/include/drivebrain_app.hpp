@@ -10,7 +10,7 @@
 #include <boost/asio.hpp>
 #include <memory>
 #include "LoadCellTorqueController.hpp"
-#include "TeleopController.hpp"
+// #include "TeleopController.hpp"
 #include "VNComms.hpp"
 #include "OusterComms.hpp"
 #include "autonomy.hpp"
@@ -97,7 +97,7 @@ private:
 
   /* Controllers */
   std::shared_ptr<control::LoadCellTorqueController> _mode1;
-  std::shared_ptr<control::TeleopController> _mode2;
+  // std::shared_ptr<control::TeleopController> _mode2;
   std::shared_ptr<control::PurePursuitController> _dv_controller;
 
   /* Vectornav */

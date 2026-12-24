@@ -101,11 +101,11 @@ void DrivebrainApp::run() {
   comms::SimComms::instance().start();
 #endif
 
-  bool vn_init_not_successful;
-  _vn_driver = std::make_unique<comms::VNDriver>(_io_context, vn_init_not_successful);
-  if (vn_init_not_successful) {
-    spdlog::error("Failed to initialize vectornav driver");
-  }
+  // bool vn_init_not_successful;
+  // _vn_driver = std::make_unique<comms::VNDriver>(_io_context, vn_init_not_successful);
+  // if (vn_init_not_successful) {
+  //   spdlog::error("Failed to initialize vectornav driver");
+  // }
 
 #if JETSON_ENABLED
   _ouster_driver = std::make_unique<comms::OusterComms>();
@@ -155,12 +155,12 @@ void DrivebrainApp::run() {
     spdlog::error("Failed to initialize mode 1");
   }
 
-  _mode2 = std::make_shared<control::TeleopController>();
-  if (!_mode2->init()) {
-    spdlog::error("Failed to initialize mode 2");
-  }
+  // _mode2 = std::make_shared<control::TeleopController>();
+  // if (!_mode2->init()) {
+  //   spdlog::error("Failed to initialize mode 2");
+  // }
 
-  std::array<std::shared_ptr<control::Controller<core::ControllerOutput, core::VehicleState>>, constants::NUM_DRIVERED_CONTROLLERS> controllers{_mode1, _mode2};
+  std::array<std::shared_ptr<control::Controller<core::ControllerOutput, core::VehicleState>>, constants::NUM_DRIVERED_CONTROLLERS> controllers{_mode1/*, _mode2*/};
   
   // Create controller manager instance
   ControllerManager<control::Controller<ControllerOutput, VehicleState>, constants::NUM_DRIVERED_CONTROLLERS>::create(controllers);
