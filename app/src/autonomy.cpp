@@ -1,5 +1,6 @@
 #include "autonomy.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -60,11 +61,25 @@ ControllerOutput Autonomy::command(const VehicleState& vehicle_state) {
 }
 
 void Autonomy::_run() {
+  uint32_t overruns = 0;
   std::shared_ptr<const foxglove::PointCloud> last_scan;
 
   while (_running) {
+    const auto start = std::chrono::steady_clock::now();
     const auto scan = StateTracker::instance().wait_for_scan(last_scan, SCAN_WAIT);
     if (!scan) continue;
+    const auto received = std::chrono::steady_clock::now();
+    auto metrics = std::make_shared<hytech_msgs::Metrics>();
+    auto finish = [&] {
+      const auto end = std::chrono::steady_clock::now();
+      if (end - received > _period) {
+        ++overruns; // processing overruns, excluding scan time
+      }
+      metrics->set_autonomy_loop_ms(std::chrono::duration<float, std::milli>(end - start).count());
+      metrics->set_autonomy_processing_ms(std::chrono::duration<float, std::milli>(end - received).count());
+      metrics->set_autonomy_overrun_count(overruns);
+      log(metrics, "autonomy/metrics");
+    };
     last_scan = scan;
     const uint64_t scan_ns = google::protobuf::util::TimeUtil::TimestampToNanoseconds(last_scan->timestamp());
 
@@ -72,6 +87,9 @@ void Autonomy::_run() {
     const Eigen::Isometry3d& T_base_lidar = StateTracker::instance().T_base_lidar();
     publish_transform("base_link", "os_sensor", scan_ns, T_base_lidar);
     const auto cloud = perception::deskew_cloud(*last_scan, StateTracker::instance().odom_twist(), T_base_lidar);
+    const auto deskewed = std::chrono::steady_clock::now();
+    metrics->set_lidar_scan_wait_ms(std::chrono::duration<float, std::milli>(received - start).count());
+    metrics->set_lidar_deskew_ms(std::chrono::duration<float, std::milli>(deskewed - received).count());
     log_foxglove_only(cloud, "perception/deskewed_points");
 
     std::shared_ptr<dv_msgs::Cones> cones = perception::filter_cloud(*cloud);
@@ -79,16 +97,24 @@ void Autonomy::_run() {
     perception::color_cones_from_sim_ground_truth(*cones, T_base_lidar);
     render_cones(cones, "filtered_cones", "os_sensor");
 
-        // Get odometry pose for the scan
+    // Get odometry pose for the scan
     const auto pose = StateTracker::instance().odom_pose(scan_ns, ODOM_TIMEOUT);
+    metrics->set_perception_odom_ms(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - deskewed).count());
     if (!pose) {
       spdlog::warn("Autonomy: no odom pose for scan at {} ns, skipping SLAM", scan_ns);
+      finish();
       continue;
     }
 
     // Perform SLAM update with the filtered cones
+    const auto slam_start = std::chrono::steady_clock::now();
     const auto map = _slam->update(*cones, scan_ns, *pose, T_base_lidar);
-    if (!map) continue;
+    metrics->set_slam_ms(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - slam_start).count());
+    if (!map) {
+      spdlog::warn("Autonomy: no slam update at {} ns", scan_ns);
+      finish();
+      continue;
+    }
 
     if (_slam->map_state) {
       const Eigen::Isometry2d pose_map = _slam->map_state->pose_map_from_odom * *pose;
@@ -106,10 +132,13 @@ void Autonomy::_run() {
 
     // Update the state tracker with the new cone observations and plan a path
     StateTracker::instance().set_cone_observations(map);
+    const auto plan_start = std::chrono::steady_clock::now();
     auto path = planning::plan_path(*map);
+    metrics->set_planning_ms(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - plan_start).count());
     render_path(path, "planned_path", "map", {1.0, 0.0, 1.0, 1.0}); // magenta, apart from the green trails
 
     StateTracker::instance().set_dv_path(std::make_shared<const std::vector<xyz_vec<float>>>(std::move(path))); // Used by the pure pursuit controller
+    finish();
   }
 }
 
