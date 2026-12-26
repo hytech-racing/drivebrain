@@ -16,13 +16,14 @@ namespace core {
  * Global method for simultaneously logging to an MCAP and streaming to the Foxglove client.
  *
  * @msg The protobuf message to log and stream.
+ * @stream Which log file the message goes to. Use LogStream::Autonomy for lidar, camera, perception and slam data.
 */
-inline void log(std::shared_ptr<const google::protobuf::Message> msg, const std::string& topic = {}) {
+inline void log(std::shared_ptr<const google::protobuf::Message> msg, const std::string& topic = {}, LogStream stream = LogStream::General) {
     if (!msg) {
         return;
     }
     const std::string& t = topic.empty() ? msg->GetDescriptor()->name() : topic;
-    MCAPLogger::instance().log_msg(msg, t);
+    MCAPLogger::instance().log_msg(msg, t, stream);
     FoxgloveServer::instance().send_live_telem_msg(msg, t);
 }
 
@@ -30,9 +31,10 @@ inline void log(std::shared_ptr<const google::protobuf::Message> msg, const std:
  * Logs the given protobuf message to the MCAP file only.
  * 
  * @msg The protobuf message to log to the MCAP file only.
+ * @stream Which log file the message goes to.
  */
-inline void log_mcap_only(std::shared_ptr<const google::protobuf::Message> msg, const std::string &topic = "") {
-    MCAPLogger::instance().log_msg(msg, topic);
+inline void log_mcap_only(std::shared_ptr<const google::protobuf::Message> msg, const std::string &topic = "", LogStream stream = LogStream::General) {
+    MCAPLogger::instance().log_msg(msg, topic, stream);
 }
 
 
@@ -72,7 +74,7 @@ inline void publish_transform(const std::string& parent_frame_id, const std::str
     tf->mutable_rotation()->set_z(q.z());
     tf->mutable_rotation()->set_w(q.w());
 
-    log(tf, "tf");
+    log(tf, "tf", LogStream::Autonomy);
 }
 
 /**
@@ -83,7 +85,7 @@ inline void publish_transform(const std::string& parent_frame_id, const std::str
  * @param frame_id The frame the cone positions are expressed in.
  */
 inline void render_cones(std::shared_ptr<dv_msgs::Cones> cones, std::string id, std::string frame_id = "map") {
-    log(cones, id);
+    log(cones, id, LogStream::Autonomy);
 
     auto scene = std::make_shared<foxglove::SceneUpdate>();
     auto* entity = scene->add_entities();
@@ -134,7 +136,7 @@ inline void render_cones(std::shared_ptr<dv_msgs::Cones> cones, std::string id, 
         }
     }
 
-    log(scene);
+    log(scene, {}, LogStream::Autonomy);
 }
 
 /**
@@ -170,7 +172,7 @@ inline void render_pose(std::shared_ptr<hytech_msgs::pose> pose, std::string id,
     color->set_b(rgb[2]);
     color->set_a(0.3);
 
-    log(scene);
+    log(scene, {}, LogStream::Autonomy);
 }
 
 /**
@@ -211,7 +213,7 @@ inline void render_path(const std::vector<xyz_vec<float>>& path, std::string id,
     color->set_b(rgba[2]);
     color->set_a(rgba[3]);
 
-    log(scene);
+    log(scene, {}, LogStream::Autonomy);
 }
 
 /**
@@ -248,6 +250,6 @@ inline void render_segments(const std::vector<xyz_vec<float>>& points, std::stri
     color->set_b(0.55);
     color->set_a(0.35);
 
-    log(scene);
+    log(scene, {}, LogStream::Autonomy);
 }
 }

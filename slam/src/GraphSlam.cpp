@@ -196,8 +196,8 @@ std::shared_ptr<dv_msgs::Cones> Slam::update(const dv_msgs::Cones& cones, const 
                                     core::geometry::to_pose3d(solved->pose_map_from_odom));
         }
     }
-    core::log(std::make_shared<dv_msgs::SlamFrontendDebug>(frontend.debug()), "slam/frontend_debug");
-    core::log(std::make_shared<dv_msgs::IncrementalGraphSlamDebug>(backend.debug()), "slam/backend_debug");
+    core::log(std::make_shared<dv_msgs::SlamFrontendDebug>(frontend.debug()), "slam/frontend_debug", core::LogStream::Autonomy);
+    core::log(std::make_shared<dv_msgs::IncrementalGraphSlamDebug>(backend.debug()), "slam/backend_debug", core::LogStream::Autonomy);
 
     const std::shared_ptr<dv_msgs::Cones> map = frontend.cone_map(frame.timestamp_ns);
     if (map && map_state) {

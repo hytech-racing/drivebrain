@@ -2,6 +2,7 @@
 #include <atomic>
 #include <mutex>
 #include <fstream>
+#include <random>
 
 #include <MCAPLogger.hpp>
 #include "version.h"
@@ -15,7 +16,7 @@
 /****************************************************************
  * HELPER METHODS
  ****************************************************************/
-static std::string get_logfile_name(const std::string& dir_path) {
+static int get_next_log_number(const std::string& dir_path) {
   int max_file_number = 0;
   std::string largest_file_name; 
 
@@ -35,10 +36,21 @@ static std::string get_logfile_name(const std::string& dir_path) {
     }
   }  catch (const std::filesystem::filesystem_error& e) {
     spdlog::error("Filesystem error");
-    return "sdfsdf.mcap";
+    return 0;
   } 
 
-  return std::to_string(max_file_number + 1) + ".mcap";
+  // N.mcap and N_autonomy.mcap both parse as N, so the next run gets a new number
+  return max_file_number + 1;
+}
+
+/* Random 128 bit hex ID shared by the general and autonomy logs from one run */
+static std::string generate_session_id() {
+    std::random_device rd;
+    std::mt19937_64 gen((static_cast<uint64_t>(rd()) << 32) ^ rd());
+    char buf[33];
+    std::snprintf(buf, sizeof(buf), "%016llx%016llx",
+                  static_cast<unsigned long long>(gen()), static_cast<unsigned long long>(gen()));
+    return std::string(buf);
 }
 
 static std::vector<const google::protobuf::FileDescriptor *> get_pb_descriptors(const std::vector<std::string> &filenames) {
@@ -157,13 +169,46 @@ int core::MCAPLogger::open_new_mcap() {
 #else
     const std::string dir = std::string(RECORDINGS_DIR) + "/";
 #endif
-    _log_name = dir + get_logfile_name(dir);
-    spdlog::info("Attempting to open new MCAP file: {}", _log_name);
+    const std::string log_number = std::to_string(get_next_log_number(dir));
+    _session_id = generate_session_id();
+    _log_name = dir + log_number + ".mcap";
+    spdlog::info("Starting log session {}", _session_id);
 
-    const auto res = _writer.open(_log_name, _options);
-    if (!res.ok()) {
-        spdlog::error("Failed to open {} for writing: {}", _log_name, res.message);
+    if (_open_log_file(_file(LogStream::General), _log_name, "general") != 0) {
         return -1;
+    }
+    if (_open_log_file(_file(LogStream::Autonomy), dir + log_number + "_autonomy.mcap", "autonomy") != 0) {
+        _file(LogStream::General).writer.close();
+        return -1;
+    }
+
+    log_params(_initial_params);
+    _log_git_metadata();
+
+    spdlog::info("Successfully added params and git metadata");
+
+    return 0;
+}
+
+int core::MCAPLogger::_open_log_file(LogFile_s &file, const std::string &name, const std::string &stream_name) {
+    file.name = name;
+    file.name_to_id_map.clear();
+    file.type_to_schema_id_map.clear();
+    spdlog::info("Attempting to open new MCAP file: {}", name);
+
+    const auto res = file.writer.open(name, _options);
+    if (!res.ok()) {
+        spdlog::error("Failed to open {} for writing: {}", name, res.message);
+        return -1;
+    }
+
+    // Written right after the header so it's still there if the car turns off and the file gets cut off
+    mcap::Metadata session;
+    session.name = "session";
+    session.metadata = {{"session_id", _session_id}, {"stream", stream_name}};
+    const auto meta_res = file.writer.write(session);
+    if (!meta_res.ok()) {
+        spdlog::error("Failed to write session metadata to {}: {}", name, meta_res.message);
     }
 
     std::vector<std::string> proto_names = {"hytech_msgs.proto", "ht_can.proto", "dv_msgs.proto",
@@ -176,44 +221,38 @@ int core::MCAPLogger::open_new_mcap() {
         for (int i = 0; i < file_descriptor->message_type_count(); i++) {
             const google::protobuf::Descriptor *message_descriptor = file_descriptor->message_type(i);
             mcap::Schema schema(message_descriptor->full_name(), "protobuf", serialize_fd_set(message_descriptor));
-            _writer.addSchema(schema);
+            file.writer.addSchema(schema);
             mcap::Channel channel(message_descriptor->name(), "protobuf", schema.id);
-            _writer.addChannel(channel);
-            _name_to_id_map[message_descriptor->name()] = channel.id;
-            _type_to_schema_id_map[message_descriptor->name()] = schema.id;
+            file.writer.addChannel(channel);
+            file.name_to_id_map[message_descriptor->name()] = channel.id;
+            file.type_to_schema_id_map[message_descriptor->name()] = schema.id;
         }
     }
 
-    spdlog::info("Successfully added message descriptions to mcap");
+    spdlog::info("Successfully added message descriptions to {}", name);
 
     mcap::Schema config_schema("drivebrain_configuration", "jsonschema", _params_schema_json.dump());
-    _writer.addSchema(config_schema);
+    file.writer.addSchema(config_schema);
     mcap::Channel config_channel("drivebrain_configuration", "json", config_schema.id);
-    _writer.addChannel(config_channel);
-    _name_to_id_map["drivebrain_configuration"] = config_channel.id;
-    _type_to_schema_id_map["drivebrain_configuration"] = config_schema.id;
-
-    log_params(_initial_params);
-
-    spdlog::info("Successfully added params schema");
+    file.writer.addChannel(config_channel);
+    file.name_to_id_map["drivebrain_configuration"] = config_channel.id;
+    file.type_to_schema_id_map["drivebrain_configuration"] = config_schema.id;
 
     const nlohmann::json git_metadata_json = git_metadata();
     mcap::Schema git_schema("GitMetadata", "jsonschema", generate_json_schema(git_metadata_json).dump());
-    _writer.addSchema(git_schema);
+    file.writer.addSchema(git_schema);
     mcap::Channel git_channel("GitMetadata", "json", git_schema.id);
-    _writer.addChannel(git_channel);
-    _name_to_id_map["GitMetadata"] = git_channel.id;
-    _type_to_schema_id_map["GitMetadata"] = git_schema.id;
+    file.writer.addChannel(git_channel);
+    file.name_to_id_map["GitMetadata"] = git_channel.id;
+    file.type_to_schema_id_map["GitMetadata"] = git_schema.id;
 
-    _log_git_metadata();
-
-    spdlog::info("Successfully added git metadata schema");
-    
     return 0;
 }
 
 int core::MCAPLogger::close_active_mcap() {
-    _writer.close(); 
+    for (auto &file : _files) {
+        file.writer.close();
+    }
     return 0;
 }
 
@@ -226,13 +265,14 @@ void core::MCAPLogger::init_logging() {
     spdlog::info("Msg log thread spawned");
 }
 
-int core::MCAPLogger::log_msg(core::MsgType message, const std::string &topic) {
+int core::MCAPLogger::log_msg(core::MsgType message, const std::string &topic, core::LogStream stream) {
     mcap::Timestamp log_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     RawMessage_s new_message; 
     new_message.log_time = log_time;
     new_message.serialized_data = message->SerializeAsString(); 
     new_message.type_name = message->GetDescriptor()->name();
     new_message.message_name = topic.empty() ? new_message.type_name : topic;
+    new_message.stream = stream;
     {
         std::unique_lock lock(_input_buffer_mutex);
         if (!_logging) return -1; // Logging is not active, return an error code
@@ -275,15 +315,16 @@ void core::MCAPLogger::_handle_log_to_file() {
             msg_to_log.logTime = msg.log_time;
             msg_to_log.publishTime = msg.log_time;
 
-            auto channel = _name_to_id_map.find(msg.message_name);
-            if (channel == _name_to_id_map.end()) {
+            LogFile_s &file = _file(msg.stream);
+            auto channel = file.name_to_id_map.find(msg.message_name);
+            if (channel == file.name_to_id_map.end()) {
                 // first message on this topic, add a channel for it with its message type's schema
-                mcap::Channel new_channel(msg.message_name, "protobuf", _type_to_schema_id_map[msg.type_name]);
-                _writer.addChannel(new_channel);
-                channel = _name_to_id_map.emplace(msg.message_name, new_channel.id).first;
+                mcap::Channel new_channel(msg.message_name, "protobuf", file.type_to_schema_id_map[msg.type_name]);
+                file.writer.addChannel(new_channel);
+                channel = file.name_to_id_map.emplace(msg.message_name, new_channel.id).first;
             }
             msg_to_log.channelId = channel->second;
-            auto write_res = _writer.write(msg_to_log);
+            auto write_res = file.writer.write(msg_to_log);
         }
         write_buffer.clear();
     }
@@ -296,9 +337,14 @@ int core::MCAPLogger::log_params(nlohmann::json params) {
     msg.log_time = log_time;
     msg.serialized_data = params.dump();
     msg.message_name = "drivebrain_configuration";
+
+    // Params go in both files so each one makes sense on its own
+    RawMessage_s autonomy_msg = msg;
+    autonomy_msg.stream = LogStream::Autonomy;
     {
         std::unique_lock lock(_input_buffer_mutex);
         _input_buffer.push_back(std::move(msg));
+        _input_buffer.push_back(std::move(autonomy_msg));
         _input_buffer_cv.notify_one();
     }
 
@@ -313,9 +359,13 @@ int core::MCAPLogger::_log_git_metadata() {
     msg.serialized_data = git_metadata().dump();
     msg.type_name = "GitMetadata";
     msg.message_name = "GitMetadata";
+
+    RawMessage_s autonomy_msg = msg;
+    autonomy_msg.stream = LogStream::Autonomy;
     {
         std::unique_lock lock(_input_buffer_mutex);
         _input_buffer.push_back(std::move(msg));
+        _input_buffer.push_back(std::move(autonomy_msg));
         _input_buffer_cv.notify_one();
     }
 
