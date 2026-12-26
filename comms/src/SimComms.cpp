@@ -200,7 +200,7 @@ void SimComms::_veh_recv_loop() {
             }
             core::StateTracker::instance().handle_receive_protobuf_message(msg);
         } else if (desc == foxglove::FrameTransform::descriptor()) {
-            core::log(msg);
+            core::log(msg, {}, core::LogStream::Autonomy);
         } else if (desc == foxglove::RawImage::descriptor()) {
             auto img = std::static_pointer_cast<foxglove::RawImage>(msg);
             if (img->encoding() == "bayer_rggb8" && img->step() == img->width()) {
@@ -208,7 +208,7 @@ void SimComms::_veh_recv_loop() {
                 img->set_encoding("bayer_bggr8");
             }
             // per-camera topic, otherwise every camera lands on "RawImage"
-            core::log(img, img->frame_id() + "/raw");
+            core::log(img, img->frame_id() + "/raw", core::LogStream::Autonomy);
         } else if (desc == foxglove::ImageAnnotations::descriptor() && topic.ends_with("/detections")) {
             // H.264 annotations use upright pixels. Legacy recordings used upside-down raw pixels.
             const bool upright = topic.ends_with("/h264/detections");
@@ -231,7 +231,7 @@ void SimComms::_veh_recv_loop() {
             const uint64_t capture_ns = ann.points_size()
                 ? google::protobuf::util::TimeUtil::TimestampToNanoseconds(ann.points(0).timestamp()) : 0;
             core::StateTracker::instance().set_camera_detections(topic.substr(0, topic.find('/')), capture_ns, detections);
-            core::log(msg, topic);
+            core::log(msg, topic, core::LogStream::Autonomy);
         } else {
             core::log(msg, topic);
             core::StateTracker::instance().handle_receive_protobuf_message(msg);
@@ -258,7 +258,7 @@ void SimComms::_lidar_recv_loop() {
             continue;
         }
 
-        core::log(pc, "ouster/points");
+        core::log(pc, "ouster/points", core::LogStream::Autonomy);
         core::StateTracker::instance().handle_receive_protobuf_message(pc);
     }
 }

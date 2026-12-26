@@ -156,7 +156,7 @@ void BlackflyComms::_aravis_receive_loop() {
                     video->set_frame_id(_name);
                     video->set_format("h264");
                     video->set_data(video_encoder->encode(video_bgr));
-                    core::log_mcap_only(video, _name + "/h264");
+                    core::log_mcap_only(video, _name + "/h264", core::LogStream::Autonomy);
                 } catch (const std::exception& e) {
                     video_encoder.reset();
                     spdlog::error("[{}] Video compression failed: {}", _name, e.what());
@@ -232,7 +232,7 @@ void BlackflyComms::_aravis_receive_loop() {
                         return annotations;
                     };
 
-                    core::log_mcap_only(make_annotations(2.0f), _name + "/h264/detections");
+                    core::log_mcap_only(make_annotations(2.0f), _name + "/h264/detections", core::LogStream::Autonomy);
                     core::log_foxglove_only(make_annotations(1.0f), _name + "/detections"); // matches <name>/compressed
                 }
 #endif

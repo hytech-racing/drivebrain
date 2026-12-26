@@ -117,7 +117,7 @@ namespace {
             cone->mutable_position()->set_y(p.xy.y());
             cone->mutable_position()->set_z(-SENSOR_HEIGHT_ABOVE_GROUND_M + CONE_HEIGHT_M / 2);
         }
-        core::log(cones, camera + "/cones");
+        core::log(cones, camera + "/cones", core::LogStream::Autonomy);
 
         auto scene = std::make_shared<foxglove::SceneUpdate>();
         auto* entity = scene->add_entities();
@@ -139,7 +139,7 @@ namespace {
             cyl->set_top_scale(0.25);
             set_cone_color(*cyl->mutable_color(), cone.color(), 0.5);
         }
-        core::log(scene);
+        core::log(scene, {}, core::LogStream::Autonomy);
     }
 
 } // END OF ANONYMOUS NAMESPACE
@@ -266,7 +266,7 @@ namespace {
             }
 
             // Recorded video is full resolution; the live compressed feed is half resolution.
-            core::log_mcap_only(projections, name + "/lidar_projections");
+            core::log_mcap_only(projections, name + "/lidar_projections", core::LogStream::Autonomy);
             auto live_projections = std::make_shared<foxglove::ImageAnnotations>(*projections);
             for (auto& marker : *live_projections->mutable_points()) {
                 for (auto& point : *marker.mutable_points()) {

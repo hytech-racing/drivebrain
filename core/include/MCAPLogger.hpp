@@ -8,6 +8,7 @@
 #include <cassert>
 #include <queue> 
 #include <chrono>
+#include <array>
 #include <mcap/writer.hpp>
 #include <google/protobuf/descriptor.pb.h>
 #include <foxglove/websocket/base64.hpp>
@@ -16,11 +17,19 @@
 
 namespace core {
 
+    /**
+     * Which log file a message goes to. Autonomy data (lidar, cameras, perception, slam) is
+     * logged to its own file so the general log stays small. Both files from the same run share
+     * a session ID so DOPs can group them back together.
+     */
+    enum class LogStream { General = 0, Autonomy = 1 };
+
     struct RawMessage_s {
         std::string serialized_data;
         std::string message_name; // topic
         std::string type_name;
         mcap::Timestamp log_time;
+        LogStream stream = LogStream::General;
     };
 
     using MsgType = std::shared_ptr<const google::protobuf::Message>;
@@ -69,14 +78,15 @@ namespace core {
             }
             
             /**
-             * Opens a new mcap file by adding options and all protobuf schema
+             * Opens a new general and autonomy mcap file (N.mcap and N_autonomy.mcap) with a shared
+             * session ID, and adds options and all protobuf schema to both
              * 
              * @return 0 on success, negative err code on failure
              */
             int open_new_mcap();
 
             /**
-             * Closes the current mcap file. Only runs if there is a file open. 
+             * Closes the current mcap files. Only runs if there are files open. 
              * @return 0 on success, negative err code on failure
              */
             int close_active_mcap();
@@ -89,7 +99,7 @@ namespace core {
 
             /**
              * Fetches the current logger status
-             * @return A tuple containing the name of the file being logged to, and whether or not the logging process is active
+             * @return A tuple containing the name of the general file being logged to, and whether or not the logging process is active
             */
             std::tuple<std::string, bool> status();
 
@@ -99,16 +109,17 @@ namespace core {
             void init_logging();
 
             /**
-             * Logs a protobuf message to the current MCAP file
+             * Logs a protobuf message to the current MCAP file for its stream
              * 
              * @param message the message to be logged
              * @param topic topic to log on, defaults to the message type name. A new topic gets its channel on first use.
+             * @param stream which log file the message goes to, defaults to the general log
              * @return 0 on success, negative err code on failure
              */
-            int log_msg(MsgType message, const std::string &topic = ""); 
+            int log_msg(MsgType message, const std::string &topic = "", LogStream stream = LogStream::General); 
 
             /**
-             * Logs the json params to the current MCAP file
+             * Logs the json params to both current MCAP files
              *
              * @param The parameters to be logged, in JSON format
              * @return 0 on success, negative err code on failure
@@ -127,11 +138,28 @@ namespace core {
             void _handle_log_to_file();  
             
             /**
-             * Logs the git metadata of the running build to the GitMetadata topic
+             * Logs the git metadata of the running build to the GitMetadata topic in both files
              *
              * @return 0 on success, negative err code on failure
              */
             int _log_git_metadata();
+
+            /* One open mcap file and the channels/schemas added to it */
+            struct LogFile_s {
+                mcap::McapWriter writer;
+                std::string name;
+                std::unordered_map<std::string, uint32_t> name_to_id_map;
+                std::unordered_map<std::string, uint16_t> type_to_schema_id_map;
+            };
+
+            /**
+             * Opens one mcap file, writes its session metadata record, and adds all the schemas to it
+             *
+             * @return 0 on success, negative err code on failure
+             */
+            int _open_log_file(LogFile_s &file, const std::string &name, const std::string &stream_name);
+
+            LogFile_s &_file(LogStream stream) { return _files[static_cast<size_t>(stream)]; }
 
             /* Singleton move semantics */
             MCAPLogger(const MCAPLogger&) = delete;
@@ -152,14 +180,13 @@ namespace core {
             std::thread _param_log_thread;
 
             /* MCAP utilities */
-            mcap::McapWriter _writer;   
+            std::array<LogFile_s, 2> _files; // indexed by LogStream
             mcap::McapWriterOptions _options;
             
             /* State */
             nlohmann::json _params_schema_json;
             nlohmann::json _initial_params;
-            std::unordered_map<std::string, uint32_t> _name_to_id_map;
-            std::unordered_map<std::string, uint16_t> _type_to_schema_id_map;
+            std::string _session_id;
             std::string _base_dir;
             std::string _log_name = "NONE";
             bool _logging = false;
