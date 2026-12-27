@@ -330,17 +330,19 @@ void SlamFrontend::_match_mapped_landmarks(const std::vector<Detection>& detecti
     if (!_map_state || _map_state->timestamp_ns > out.timestamp_ns) {
         return;
     }
-    std::vector<MapLandmark> recent_landmarks;
+    std::vector<MapLandmark> landmarks;
     for (const MapLandmark& landmark : _map_state->landmarks) {
+        // Start cones we haven't seen in a while are left for _try_close_lap
+        const bool is_start = _start_ids.count(landmark.landmark_id) > 0;
         const double since_seen_m = _odom_data.distance_traveled - _last_observed_distance_m[landmark.landmark_id];
-        if (since_seen_m <= ACTIVE_LANDMARK_DISTANCE_M) {
-            recent_landmarks.push_back(landmark);
+        if (!is_start || since_seen_m <= ACTIVE_LANDMARK_DISTANCE_M) {
+            landmarks.push_back(landmark);
         }
     }
 
     const Eigen::Isometry2d map_from_base = _map_state->pose_map_from_odom * out.pose_odom_from_base;
-    const Matches matches = _associate(detections, recent_landmarks, used, map_from_base, _candidate_gate_m);
-    _observe_landmarks(detections, recent_landmarks, matches, out);
+    const Matches matches = _associate(detections, landmarks, used, map_from_base, _candidate_gate_m);
+    _observe_landmarks(detections, landmarks, matches, out);
 }
 
 void SlamFrontend::_match_graph_landmarks(const std::vector<Detection>& detections, std::vector<bool>& used,

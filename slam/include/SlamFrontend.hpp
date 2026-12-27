@@ -170,7 +170,7 @@ private:
     void _try_close_lap(const std::vector<Detection>& detections, std::vector<bool>& used, ObservationFrame& out);
     // Nudges the map <- odom correction towards the pose the frozen map suggests
     void _localize(const std::vector<Detection>& detections, ObservationFrame& out);
-    // Matches the recently seen map landmarks
+    // Matches the map landmarks, except start cones not seen recently
     void _match_mapped_landmarks(const std::vector<Detection>& detections, std::vector<bool>& used,
                                  ObservationFrame& out);
     // Euclidean gate against candidates already in the backend graph; a match emits an InGraph observation
