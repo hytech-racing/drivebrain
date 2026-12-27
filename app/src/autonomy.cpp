@@ -126,6 +126,7 @@ void Autonomy::_run() {
       map_pose->mutable_orientation()->set_z(std::sin(yaw / 2));
       log(map_pose, "slam/vehicle_pose");                                  // MCAP + Foxglove
       render_pose(map_pose, "vehicle_pose_map");                           // box in the 3D panel, map frame
+      render_car(map_pose, "vehicle_model");                               // 3D model, render_car_model in the config turns it off
       StateTracker::instance().handle_receive_protobuf_message(map_pose);  // planner + pure pursuit
       StateTracker::instance().set_pose_map_from_odom(_slam->map_state->pose_map_from_odom);
     }

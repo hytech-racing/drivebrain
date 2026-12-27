@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <fstream>
+#include <iterator>
 
 #include "StateTracker.hpp"
 #include <MCAPLogger.hpp>
@@ -182,6 +184,51 @@ inline void render_pose(std::shared_ptr<hytech_msgs::pose> pose, std::string id,
     color->set_g(rgb[1]);
     color->set_b(rgb[2]);
     color->set_a(0.3);
+
+    log(scene);
+}
+
+/**
+ * Renders a 3D model at a vehicle pose in Foxglove's 3D panel
+ *
+ * @param pose the pose to render
+ * @param id The identifier of the pose
+ * @param frame_id The frame the pose is expressed in.
+ */
+inline void render_car(std::shared_ptr<hytech_msgs::pose> pose, std::string id, std::string frame_id = "map") {
+    static const std::string model = [] {
+        const std::string path = "models/fsae_car.glb";
+        std::ifstream file(path, std::ios::binary);
+        std::string data{std::istreambuf_iterator<char>(file), {}};
+        if (data.empty()) spdlog::warn("Could not read {}, drawing only the box :(", path);
+        return data;
+    }();
+    auto scene = std::make_shared<foxglove::SceneUpdate>();
+    auto* entity = scene->add_entities();
+    entity->set_frame_id(frame_id);
+    entity->set_id(id);
+
+    // an entity without primitives replaces, and so clears, the last model drawn
+    if (model.empty() || !FoxgloveServer::instance().get_param<bool>("render_car_model").value_or(false)) {
+        log(scene);
+        return;
+    }
+
+    auto* car = entity->add_models();
+    auto* pos = car->mutable_pose()->mutable_position();
+    pos->set_x(pose->position().x());
+    pos->set_y(pose->position().y());
+    pos->set_z(pose->position().z());
+    auto* ori = car->mutable_pose()->mutable_orientation();
+    ori->set_x(pose->orientation().x());
+    ori->set_y(pose->orientation().y());
+    ori->set_z(pose->orientation().z());
+    ori->set_w(pose->orientation().w());
+    car->mutable_scale()->set_x(1.0);
+    car->mutable_scale()->set_y(1.0);
+    car->mutable_scale()->set_z(1.0);
+    car->set_media_type("model/gltf-binary");
+    car->set_data(model);
 
     log(scene);
 }
