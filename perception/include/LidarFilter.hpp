@@ -41,8 +41,8 @@ namespace perception {
   constexpr float FAR_MIN_CONE_HEIGHT_M = 0.08f;
 
   constexpr float NEAR_MAX_CONE_WIDTH_M = 0.30f;
-  constexpr float MID_MAX_CONE_WIDTH_M = 0.15f;
-  constexpr float FAR_MAX_CONE_WIDTH_M = 0.12f;
+  constexpr float MID_MAX_CONE_WIDTH_M = 0.23f;
+  constexpr float FAR_MAX_CONE_WIDTH_M = 0.15f;
 
   constexpr float MAX_CONE_HEIGHT_M = 0.35f;
   // Cluster top above the local ground; catches tall objects whose base the ground filter removed

@@ -5,12 +5,13 @@ import numpy as np
 
 from .scene import Scene, LIDAR_X_M, LIDAR_Y_M, LIDAR_YAW, SENSOR_Z
 
-N_AZIM: int = 512
+N_AZIM: int = 1024
 N_ELEV: int = 64
 ELEV_MIN: float = np.deg2rad(-22.0)
 ELEV_MAX: float = 0.0 # We'll never actually hit anything above this angle on the real track. No point in simulating this part
 MIN_RANGE: float = 0.5
 MAX_RANGE: float = 50.0
+BEAM_HALF_ANGLE: float = np.deg2rad(0.09) # beams are 0.18 deg wide
 
 _EPS: float = 1e-7
 
@@ -101,7 +102,7 @@ def _raycast(origin, R, geoms):
 
 SIGMA0: float = 0.005 # range 1-sigma
 SIGMA_SLOPE: float = 1.5e-4
-DROP_RANGE: float = 35.0 # p_keep = 1 - r/DROP_RANGE
+DROP_RANGE: float = 1000.0
 ANG_SIGMA: float = np.deg2rad(0.01)
 FALSE_POS_RATE: float = 1.0e-4
 
@@ -145,7 +146,9 @@ def _scan_dense(pose, key, cone_xy, cone_r, cone_h, up, off_xy):
     origin, R = _sensor_pose(pose)
     eff_xy = cone_xy + off_xy
     eff_h = jnp.where(up > 0.5, cone_h, 0.02)            # downed cone -> ~flat
-    geoms = jnp.stack([eff_xy[:, 0], eff_xy[:, 1], cone_r, eff_h], axis=1)
+    # grow cones by the spot radius at their distance
+    spot_r = BEAM_HALF_ANGLE * jnp.hypot(eff_xy[:, 0] - origin[0], eff_xy[:, 1] - origin[1])
+    geoms = jnp.stack([eff_xy[:, 0], eff_xy[:, 1], cone_r + spot_r, eff_h + spot_r], axis=1)
 
     ranges, hit = _raycast(origin, R, geoms)
     ranges, keep, d_az, d_el = _apply_noise(ranges, key, hit)

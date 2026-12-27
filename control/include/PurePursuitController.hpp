@@ -28,7 +28,7 @@ class PurePursuitController {
 
     float _lookahead_dist = 3.5f;
     float _wheelbase = 1.53f;
-    float _target_speed = 7.0f;
+    float _target_speed = 3.0f;
     float _torque_lim = 5.0f;
 
     const std::optional<float> min_angle_deg = core::FoxgloveServer::instance().get_param<float>("kraken_comms/min_angle_deg");
