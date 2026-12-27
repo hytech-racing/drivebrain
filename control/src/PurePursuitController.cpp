@@ -1,4 +1,6 @@
 #include "PurePursuitController.hpp"
+#include <spdlog/spdlog.h>
+#include <chrono>
 
 #include <Literals.hpp>
 
@@ -63,5 +65,16 @@ std::optional<control::PurePursuitController::Steering> control::PurePursuitCont
         return std::nullopt;
     }
     const float lateral = heading.x * dy - heading.y * dx;
-    return Steering{std::atan(2.0f * lateral / dist_sq * _wheelbase), target};
+    float steering_angle = std::atan(2.0f * lateral / dist_sq * _wheelbase);
+    const float column_deg = steering_angle * 180.0f / M_PI / COLUMN_TO_WHEEL;
+    static auto last_warn = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    if (min_angle_deg && column_deg < *min_angle_deg && now - last_warn > std::chrono::milliseconds(500)) {
+        last_warn = now;
+        spdlog::warn("Controller: Requested steering angle of {} exceeds physical boundaries of {}", column_deg, *min_angle_deg);
+    } else if (max_angle_deg && column_deg > *max_angle_deg && now - last_warn > std::chrono::milliseconds(500)) {
+        last_warn = now;
+        spdlog::warn("Controller: Requested steering angle of {} exceeds physical boundaries of {}", column_deg, *max_angle_deg);
+    }
+    return Steering{steering_angle, target};
 }
