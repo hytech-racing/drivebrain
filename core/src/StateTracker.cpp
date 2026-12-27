@@ -221,8 +221,11 @@ void StateTracker::set_camera_detections(const std::string& camera, uint64_t cap
 core::CameraDetections StateTracker::camera_detections_at(uint64_t scan_ns) {
     std::unique_lock lock(_dv_state_mutex);
     _dv_state_cv.wait_for(lock, std::chrono::milliseconds(100), [&] {
-        return !_camera_history.empty() && std::all_of(_camera_history.begin(), _camera_history.end(),
-            [&](const auto& camera) { return camera.second.rbegin()->first >= scan_ns; });
+        return std::all_of(_camera_history.begin(), _camera_history.end(),
+            [&](const auto& camera) {
+                const uint64_t newest = camera.second.rbegin()->first;
+                return newest >= scan_ns || newest + CAMERA_STALE_NS < scan_ns;
+            });
     });
     CameraDetections matched;
     for (const auto& [camera, history] : _camera_history) {

@@ -540,5 +540,7 @@ namespace core {
             estimation::FzEstimator _fz_estimator;
 
             estimation::SteeringEstimator _steering_estimator;
+
+            static constexpr uint64_t CAMERA_STALE_NS = 5'000'000'000; // 5s
     };
 }
