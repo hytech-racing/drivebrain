@@ -4,6 +4,7 @@
 #include <exception>
 #include <string>
 
+#include <gtsam/geometry/Pose2.h>
 #include <spdlog/spdlog.h>
 
 #include <FoxgloveServer.hpp>
@@ -126,7 +127,7 @@ std::optional<MapState> GraphSlam::update(const ObservationFrame& frame) {
         totals.set_landmark_count(_landmark_ids.size());
         totals.set_measurement_factor_count(totals.measurement_factor_count() + update.observations_admitted());
 
-        if (++_frames_since_solve < SOLVE_PER_FRAME) {
+        if (++_frames_since_solve < SOLVE_PER_FRAME && !frame.closes_lap) {
             return std::nullopt;
         }
         _frames_since_solve = 0;
@@ -188,16 +189,23 @@ std::shared_ptr<dv_msgs::Cones> Slam::update(const dv_msgs::Cones& cones, const 
     }
 
     const std::optional<ObservationFrame> observations = frontend.process_frame(frame);
-    if (observations) { // send candidates to backend
-        if (const std::optional<MapState> solved = backend.update(*observations)) {
-            frontend.set_map(*solved);
-            map_state = *solved;
+    const bool localizing = frontend.mode() == SlamMode::Localization;
+    if (observations) {
+        bool pose_updated = localizing;
+        if (!localizing) {
+            const std::optional<MapState> solved = backend.update(*observations);
+            pose_updated = solved && frontend.set_map(*solved, observations->closes_lap);
+        }
+        if (pose_updated) {
+            map_state = frontend.map_state();
             core::publish_transform("map", "odom", frame.timestamp_ns,
-                                    core::geometry::to_pose3d(solved->pose_map_from_odom));
+                                    core::geometry::to_pose3d(map_state->pose_map_from_odom));
         }
     }
     core::log(std::make_shared<dv_msgs::SlamFrontendDebug>(frontend.debug()), "slam/frontend_debug");
-    core::log(std::make_shared<dv_msgs::IncrementalGraphSlamDebug>(backend.debug()), "slam/backend_debug");
+    if (!localizing) {
+        core::log(std::make_shared<dv_msgs::IncrementalGraphSlamDebug>(backend.debug()), "slam/backend_debug");
+    }
 
     const std::shared_ptr<dv_msgs::Cones> map = frontend.cone_map(frame.timestamp_ns);
     if (map && map_state) {
