@@ -2,14 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <limits>
 #include <tuple>
 #include <unordered_set>
-#include <utility>
-#include <vector>
-#include <gtsam/geometry/Pose2.h>
-#include <Geometry.hpp>
+
 #include <FoxgloveServer.hpp>
 #include <spdlog/spdlog.h>
 
@@ -58,6 +54,22 @@ std::vector<std::pair<std::size_t, std::size_t>> nearest_neighbor(const Eigen::M
     return matches;
 }
 
+/**
+ * Squared Mahalanobis distance between a detection's position and a map landmark's position, both in odom,
+ * under the innovation covariance: the car's pose uncertainty relative to that landmark, projected onto it,
+ * plus detection noise
+ */
+double mahalanobis_squared(const Eigen::Vector2d& detection_odom, const Eigen::Vector2d& landmark_odom,
+                           const Eigen::Vector2d& car_odom, const Eigen::Matrix3d& relative_pose_covariance,
+                           const Eigen::Matrix2d& detection_covariance) {
+    const Eigen::Vector2d lever = landmark_odom - car_odom;
+    Eigen::Matrix<double, 2, 3> J;
+    J << 1.0, 0.0, -lever.y(), 0.0, 1.0, lever.x();
+    const Eigen::Matrix2d S = J * relative_pose_covariance * J.transpose() + detection_covariance;
+    const Eigen::Vector2d innovation = detection_odom - landmark_odom;
+    return innovation.dot(S.ldlt().solve(innovation));
+}
+
 // A candidate unseen for this long is dropped
 constexpr std::uint64_t UNCONFIRMED_MAX_AGE_NS = 3'000'000'000;
 constexpr std::uint64_t IN_GRAPH_MAX_AGE_NS = 1'000'000'000;
@@ -65,6 +77,11 @@ constexpr std::uint64_t IN_GRAPH_MAX_AGE_NS = 1'000'000'000;
 }  // namespace
 
 SlamFrontend::SlamFrontend() {
+    _map_gate_chi2 = core::FoxgloveServer::instance().get_param<float>("Slam/map_association_gate_chi2").value();
+    _measurement_std_m = core::FoxgloveServer::instance().get_param<float>("Slam/measurement_std_m").value();
+    const double drift_xy = core::FoxgloveServer::instance().get_param<float>("Slam/odom_drift_xy_m").value();
+    const double drift_yaw = core::FoxgloveServer::instance().get_param<float>("Slam/odom_drift_yaw_rad").value();
+    _odom_drift_per_frame.diagonal() << drift_xy * drift_xy, drift_xy * drift_xy, drift_yaw * drift_yaw;
     _candidate_gate_m = core::FoxgloveServer::instance().get_param<float>("Slam/candidate_gate_m").value();
     _minimum_evidence_to_confirm =
         core::FoxgloveServer::instance().get_param<float>("Slam/minimum_evidence_to_confirm").value();
@@ -83,26 +100,8 @@ std::optional<ObservationFrame> SlamFrontend::process_frame(const ConeFrame& fra
         !frame.pose_odom_from_base.matrix().allFinite()) {
         return std::nullopt;
     }
-
-    if (!_last_frame_ns) {
-        _odom_data.start_odom_pose = frame.pose_odom_from_base;
-    } else {
-        _odom_data.pose_start_from_base = _odom_data.start_odom_pose.inverse() * frame.pose_odom_from_base;
-        _odom_data.distance_traveled += (frame.pose_odom_from_base.translation() - _odom_data.prev_odom_pose.translation()).norm();
-    }
-    _odom_data.prev_odom_pose = frame.pose_odom_from_base;
-
     _last_frame_ns = frame.timestamp_ns;
-
-    // A little past the detection range, so we're ready before the start cones come into view
-    const double approach_radius_m = ACTIVE_LANDMARK_DISTANCE_M + 5.0;
-    const bool near_start = _odom_data.pose_start_from_base.translation().norm() < approach_radius_m;
-    if (!near_start) {
-        _left_start = true;
-    }
-    if (_mode != SlamMode::Localization) {
-        _mode = near_start && _left_start ? SlamMode::ClosingLap : SlamMode::Mapping;
-    }
+    _frame_count++;
 
     std::vector<Detection> detections;
     for (const ConeDetection& detection : frame.detections) {
@@ -121,16 +120,7 @@ std::optional<ObservationFrame> SlamFrontend::process_frame(const ConeFrame& fra
 
     ObservationFrame out{frame.timestamp_ns, frame.pose_odom_from_base, {}};
 
-    if (_mode == SlamMode::Localization) {
-        _localize(detections, out);
-        _debug.set_landmark_observations(out.observations.size());
-        return out;
-    }
-
     // Most trusted first; a detection is matched at most once
-    if (_mode == SlamMode::ClosingLap) {
-        _try_close_lap(detections, used, out);
-    }
     _match_mapped_landmarks(detections, used, out);
     _match_graph_landmarks(detections, used, out);
     _match_unconfirmed(detections, used, out); // increase cone evidence
@@ -139,11 +129,8 @@ std::optional<ObservationFrame> SlamFrontend::process_frame(const ConeFrame& fra
 
     _debug.set_landmark_observations(out.observations.size());
     for (const LandmarkObservation& observation : out.observations) {
-        _last_observed_distance_m[observation.landmark_id] = _odom_data.distance_traveled;
+        _last_observed_frame[observation.landmark_id] = _frame_count;
         if (observation.status == LandmarkStatus::New) {
-            if (_odom_data.distance_traveled <= approach_radius_m) {
-                _start_ids.emplace(observation.landmark_id);
-            }
             _debug.add_new_landmark_ids(observation.landmark_id);
         }
     }
@@ -151,7 +138,7 @@ std::optional<ObservationFrame> SlamFrontend::process_frame(const ConeFrame& fra
     return out;
 }
 
-bool SlamFrontend::set_map(const MapState& state, const bool freeze) {
+bool SlamFrontend::set_map(const MapState& state) {
     if (!state.pose_map_from_odom.matrix().allFinite() ||
         (_map_state && (state.timestamp_ns <= _map_state->timestamp_ns ||
                         state.sequence <= _map_state->sequence))) {
@@ -178,11 +165,6 @@ bool SlamFrontend::set_map(const MapState& state, const bool freeze) {
                       _candidates.end());
 
     _map_state = state;
-    if (freeze) {
-        _candidates.clear();
-        _mode = SlamMode::Localization;
-        spdlog::info("SLAM: lap closed, localizing against {} landmarks", state.landmarks.size());
-    }
     return true;
 }
 
@@ -224,126 +206,41 @@ std::shared_ptr<dv_msgs::Cones> SlamFrontend::cone_map(const std::uint64_t times
     return map;
 }
 
-SlamFrontend::Matches SlamFrontend::_associate(const std::vector<Detection>& detections,
-                                               const std::vector<MapLandmark>& landmarks, std::vector<bool>& used,
-                                               const Eigen::Isometry2d& map_from_base, const double gate) const {
-    Eigen::MatrixXd distance(detections.size(), landmarks.size());
-    for (std::size_t d = 0; d < detections.size(); ++d) {
-        const Eigen::Vector2d detection_map_m = map_from_base * detections[d].position_base_m;
-        for (std::size_t l = 0; l < landmarks.size(); ++l) {
-            distance(d, l) = (detection_map_m - landmarks[l].position_map_m).norm();
-        }
-    }
-    return nearest_neighbor(distance, used, gate);
-}
-
-std::optional<Eigen::Isometry2d> SlamFrontend::_fit_pose(const std::vector<Detection>& detections,
-                                                         const std::vector<MapLandmark>& landmarks,
-                                                         const Matches& matches) const {
-    if (matches.size() < MIN_FIT_MATCHES) {
-        return std::nullopt;
-    }
-
-    gtsam::Point2Pairs map_base_pairs;
-    for (const auto& [d, l] : matches) {
-        map_base_pairs.emplace_back(landmarks[l].position_map_m, detections[d].position_base_m);
-    }
-    const auto aligned = gtsam::Pose2::Align(map_base_pairs);
-    if (!aligned) {
-        return std::nullopt;
-    }
-    const Eigen::Isometry2d map_from_base = core::geometry::make_pose2d(aligned->x(), aligned->y(), aligned->theta());
-
-    double squared_error = 0.0;
-    for (const auto& [map_point, base_point] : map_base_pairs) {
-        squared_error += (map_from_base * base_point - map_point).squaredNorm();
-    }
-    const double rmse = std::sqrt(squared_error / static_cast<double>(matches.size()));
-    if (rmse > MAX_FIT_RMSE_M) {
-        return std::nullopt;
-    }
-    return map_from_base;
-}
-
-void SlamFrontend::_observe_landmarks(const std::vector<Detection>& detections,
-                                      const std::vector<MapLandmark>& landmarks, const Matches& matches,
-                                      ObservationFrame& out) {
-    dv_msgs::SlamFrontendDiagnostics& diag = *_debug.mutable_diagnostics();
-    for (const auto& [d, l] : matches) {
-        const std::uint64_t id = landmarks[l].landmark_id;
-        out.observations.push_back({id, detections[d].position_base_m, LandmarkStatus::InMap});
-        _color_by_landmark_id[id].add(detections[d].color, detections[d].color_confidence);
-        diag.set_optimized_associations(diag.optimized_associations() + 1);
-    }
-}
-
-void SlamFrontend::_try_close_lap(const std::vector<Detection>& detections, std::vector<bool>& used,
-                                  ObservationFrame& out) {
-    if (!_map_state) {
-        return;
-    }
-    std::vector<MapLandmark> start_landmarks;
-    for (const MapLandmark& landmark : _map_state->landmarks) {
-        if (_start_ids.count(landmark.landmark_id)) {
-            start_landmarks.push_back(landmark);
-        }
-    }
-
-    const Eigen::Isometry2d& predicted = _odom_data.pose_start_from_base;
-    const Matches matches = _associate(detections, start_landmarks, used, predicted, START_ASSOCIATION_GATE_M);
-
-    const std::optional<Eigen::Isometry2d> fit = _fit_pose(detections, start_landmarks, matches);
-    ++_good_fits;
-    if (!fit || predicted.translation().norm() > START_RADIUS_M ||
-        std::abs(core::geometry::yaw(predicted)) > START_MAX_HEADING_DIFF_RAD) {
-        _good_fits = 0;
-        return;
-    }
-    if (_good_fits < CLOSURE_SCANS) {
-        return;
-    }
-
-    _observe_landmarks(detections, start_landmarks, matches, out);
-    out.closes_lap = true;
-    spdlog::info("SLAM: closing lap with {} cones, odometry off by {:.2f} m", matches.size(),
-                 (fit->translation() - predicted.translation()).norm());
-}
-
-void SlamFrontend::_localize(const std::vector<Detection>& detections, ObservationFrame& out) {
-    const Eigen::Isometry2d predicted = _map_state->pose_map_from_odom * out.pose_odom_from_base;
-    std::vector<bool> used(detections.size(), false);
-    const Matches matches = _associate(detections, _map_state->landmarks, used, predicted, _candidate_gate_m);
-    const std::optional<Eigen::Isometry2d> fit = _fit_pose(detections, _map_state->landmarks, matches);
-    if (!fit) {
-        return;
-    }
-    _observe_landmarks(detections, _map_state->landmarks, matches, out);
-
-    const Eigen::Isometry2d error = predicted.inverse() * *fit;
-    const Eigen::Isometry2d step = core::geometry::make_pose2d(LOCALIZATION_GAIN * error.translation().x(),
-                                                               LOCALIZATION_GAIN * error.translation().y(),
-                                                               LOCALIZATION_GAIN * core::geometry::yaw(error));
-    _map_state->pose_map_from_odom = predicted * step * out.pose_odom_from_base.inverse();
-}
-
 void SlamFrontend::_match_mapped_landmarks(const std::vector<Detection>& detections, std::vector<bool>& used,
                                            ObservationFrame& out) {
     if (!_map_state || _map_state->timestamp_ns > out.timestamp_ns) {
         return;
     }
-    std::vector<MapLandmark> landmarks;
+    dv_msgs::SlamFrontendDiagnostics& diag = *_debug.mutable_diagnostics();
+
+    const Eigen::Isometry2d pose_odom_from_map = _map_state->pose_map_from_odom.inverse();
+    std::vector<Eigen::Vector2d> landmarks_odom;
     for (const MapLandmark& landmark : _map_state->landmarks) {
-        // Start cones we haven't seen in a while are left for _try_close_lap
-        const bool is_start = _start_ids.count(landmark.landmark_id) > 0;
-        const double since_seen_m = _odom_data.distance_traveled - _last_observed_distance_m[landmark.landmark_id];
-        if (!is_start || since_seen_m <= ACTIVE_LANDMARK_DISTANCE_M) {
-            landmarks.push_back(landmark);
-        }
+        landmarks_odom.push_back(pose_odom_from_map * landmark.position_map_m);
     }
 
-    const Eigen::Isometry2d map_from_base = _map_state->pose_map_from_odom * out.pose_odom_from_base;
-    const Matches matches = _associate(detections, landmarks, used, map_from_base, _candidate_gate_m);
-    _observe_landmarks(detections, landmarks, matches, out);
+    const Eigen::Vector2d car_odom = out.pose_odom_from_base.translation();
+    const Eigen::Matrix2d detection_covariance = _measurement_std_m * _measurement_std_m * Eigen::Matrix2d::Identity();
+
+    Eigen::MatrixXd distance(detections.size(), landmarks_odom.size());
+    for (std::size_t l = 0; l < landmarks_odom.size(); ++l) {
+        // odometry drift since this landmark was last seen
+        const double frames_since_seen = std::max(
+            1.0, static_cast<double>(_frame_count - _last_observed_frame[_map_state->landmarks[l].landmark_id]));
+        const Eigen::Matrix3d relative_pose_covariance = frames_since_seen * _odom_drift_per_frame;
+        for (std::size_t d = 0; d < detections.size(); ++d) {
+            distance(d, l) = mahalanobis_squared(detections[d].position_odom_m, landmarks_odom[l], car_odom,
+                                                 relative_pose_covariance, detection_covariance);
+        }
+    }
+    for (const auto& [d, l] : nearest_neighbor(distance, used, _map_gate_chi2)) {
+        const std::uint64_t id = _map_state->landmarks[l].landmark_id;
+        spdlog::debug("slamdbg match ts {} id {} innov {:.2f} lever {:.1f}", out.timestamp_ns, id,
+                     (detections[d].position_odom_m - landmarks_odom[l]).norm(), (landmarks_odom[l] - car_odom).norm());
+        out.observations.push_back({id, detections[d].position_base_m, LandmarkStatus::InMap});
+        _color_by_landmark_id[id].add(detections[d].color, detections[d].color_confidence);
+        diag.set_optimized_associations(diag.optimized_associations() + 1);
+    }
 }
 
 void SlamFrontend::_match_graph_landmarks(const std::vector<Detection>& detections, std::vector<bool>& used,
