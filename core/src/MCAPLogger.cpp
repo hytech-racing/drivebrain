@@ -29,7 +29,7 @@ static std::string get_logfile_name(const std::string& dir_path) {
               max_file_number = current_number;
           }
         } catch (const std::invalid_argument& e) {
-          spdlog::error("Skipping non-numeric file: {}", filename);
+          spdlog::warn("Skipping non-numeric file: {}", filename);
         } 
       }
     }

@@ -101,11 +101,11 @@ void DrivebrainApp::run() {
   comms::SimComms::instance().start();
 #endif
 
-  bool vn_init_not_successful;
-  _vn_driver = std::make_unique<comms::VNDriver>(_io_context, vn_init_not_successful);
-  if (vn_init_not_successful) {
-    spdlog::error("Failed to initialize vectornav driver");
-  }
+  // bool vn_init_not_successful;
+  // _vn_driver = std::make_unique<comms::VNDriver>(_io_context, vn_init_not_successful);
+  // if (vn_init_not_successful) {
+  //   spdlog::error("Failed to initialize vectornav driver");
+  // }
 
 #if JETSON_ENABLED
   _ouster_driver = std::make_unique<comms::OusterComms>();
@@ -155,12 +155,12 @@ void DrivebrainApp::run() {
     spdlog::error("Failed to initialize mode 1");
   }
 
-  _mode2 = std::make_shared<control::TeleopController>();
-  if (!_mode2->init()) {
-    spdlog::error("Failed to initialize mode 2");
-  }
+  // _mode2 = std::make_shared<control::TeleopController>();
+  // if (!_mode2->init()) {
+  //   spdlog::error("Failed to initialize mode 2");
+  // }
 
-  std::array<std::shared_ptr<control::Controller<core::ControllerOutput, core::VehicleState>>, constants::NUM_DRIVERED_CONTROLLERS> controllers{_mode1, _mode2};
+  std::array<std::shared_ptr<control::Controller<core::ControllerOutput, core::VehicleState>>, constants::NUM_DRIVERED_CONTROLLERS> controllers{_mode1/*, _mode2*/};
   
   // Create controller manager instance
   ControllerManager<control::Controller<ControllerOutput, VehicleState>, constants::NUM_DRIVERED_CONTROLLERS>::create(controllers);
@@ -283,12 +283,16 @@ _telem_can->send_message(desired_torque_msg);
 }
 
 void DrivebrainApp::_loop() {
+  auto metrics = std::make_shared<hytech_msgs::ControlMetrics>();
+  uint32_t overruns = 0;
   auto loop_time = 0.004;
   std::chrono::microseconds loop_time_ms((int) (loop_time * 1000000.0f));
   auto next_tick = std::chrono::steady_clock::now();
 
   while(running) {
 
+    const auto start = std::chrono::steady_clock::now();
+    metrics->set_wakeup_delay_ms(std::chrono::duration<float, std::milli>(start - next_tick).count());
     next_tick += loop_time_ms;
 
     auto state_and_validity = core::StateTracker::instance().vehicle_state();
@@ -345,10 +349,14 @@ void DrivebrainApp::_loop() {
     // Check for loop overruns
     auto now = std::chrono::steady_clock::now();
     if(now > next_tick) {
+      ++overruns;
       spdlog::warn("Loop overrun by {}", now-next_tick);
       next_tick = now;
     }
 
+    metrics->set_loop_ms(std::chrono::duration<float, std::milli>(now - start).count());
+    metrics->set_overrun_count(overruns);
+    core::log(metrics);
     std::this_thread::sleep_until(next_tick);
   }
 

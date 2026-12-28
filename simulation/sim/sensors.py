@@ -23,11 +23,11 @@ class GssConfig:
     min_speed: float = 0.15                         # m/s, optics lose tracking below this
     scale_sigma: float = 0.002                      # fraction, per-run calibration error
     mount_yaw_sigma: float = math.radians(0.25)     # rad, per-run misalignment
-    v_bias_sigma: float = 0.02                      # m/s
-    v_noise_floor: float = 0.02                     # m/s
+    v_bias_sigma: float = 0.01                      # m/s
+    v_noise_floor: float = 0.01                     # m/s
     v_noise_frac: float = 0.001                     # fraction of speed
-    ang_bias_sigma: float = math.radians(0.05)      # rad
-    ang_noise_sigma: float = math.radians(0.1)      # rad
+    ang_bias_sigma: float = math.radians(0.025)      # rad
+    ang_noise_sigma: float = math.radians(0.05)      # rad
     bias_tau: float = 30.0                          # s
     filter_tau: float = 0.02                        # s, onboard low-pass time constant
 

@@ -11,6 +11,7 @@ for ip_addr in 192.168.203.67 192.168.10.1 192.168.3.30; do
         scp $SSH_OPTS build-arm/drivebrain          $TARGET:/home/hytech/drivebrain
         scp $SSH_OPTS config/drivebrain_config.json $TARGET:/home/hytech/drivebrain_config.json
         scp $SSH_OPTS dbc/ht_can.dbc                $TARGET:/home/hytech/hytech.dbc
+        scp $SSH_OPTS -r models                     $TARGET:/home/hytech/
         echo "Drivebrain code has successfully been copied."
         ssh $SSH_OPTS $TARGET "sudo systemctl start drivebrain-service.service"
         echo "Drivebrain restart successful."

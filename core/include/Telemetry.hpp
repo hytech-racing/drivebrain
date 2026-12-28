@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <fstream>
+#include <iterator>
 
 #include "StateTracker.hpp"
 #include <MCAPLogger.hpp>
@@ -92,12 +94,13 @@ inline void render_cones(std::shared_ptr<dv_msgs::Cones> cones, std::string id, 
     entity->mutable_timestamp()->set_seconds(static_cast<int64_t>(cones->timestamp_us() / 1000000));
     entity->mutable_timestamp()->set_nanos(static_cast<int32_t>((cones->timestamp_us() % 1000000) * 1000));
 
+    const double z = frame_id == "os_sensor" ? 0.058 : 0.165;
     for (const auto& cone : cones->cones()) {
         auto* cyl = entity->add_cylinders();
         auto* pos = cyl->mutable_pose()->mutable_position();
         pos->set_x(cone.position().x());
         pos->set_y(cone.position().y());
-        pos->set_z(cone.position().z());
+        pos->set_z(z);
         cyl->mutable_pose()->mutable_orientation()->set_w(1.0);
         cyl->mutable_size()->set_x(0.23);
         cyl->mutable_size()->set_y(0.23);
@@ -121,7 +124,7 @@ inline void render_cones(std::shared_ptr<dv_msgs::Cones> cones, std::string id, 
             auto* text_pos = text->mutable_pose()->mutable_position();
             text_pos->set_x(cone.position().x());
             text_pos->set_y(cone.position().y());
-            text_pos->set_z(cone.position().z() + 0.5);
+            text_pos->set_z(z + 0.5);
             text->mutable_pose()->mutable_orientation()->set_w(1.0);
             text->set_billboard(true);
             text->set_font_size(12.0);
@@ -131,6 +134,18 @@ inline void render_cones(std::shared_ptr<dv_msgs::Cones> cones, std::string id, 
             text->mutable_color()->set_b(1.0);
             text->mutable_color()->set_a(0.9);
             text->set_text(std::to_string(cone.landmark_id()));
+        } else {
+            auto* halo = entity->add_cylinders();
+            *halo = *cyl;
+            halo->mutable_pose()->mutable_position()->set_z(z - 0.16);
+            halo->mutable_size()->set_x(0.8);
+            halo->mutable_size()->set_y(0.8);
+            halo->mutable_size()->set_z(0.02);
+            halo->set_top_scale(1.0);
+            halo->mutable_color()->set_r(0.9);
+            halo->mutable_color()->set_g(0.9);
+            halo->mutable_color()->set_b(0.9);
+            halo->mutable_color()->set_a(0.6);
         }
     }
 
@@ -169,6 +184,51 @@ inline void render_pose(std::shared_ptr<hytech_msgs::pose> pose, std::string id,
     color->set_g(rgb[1]);
     color->set_b(rgb[2]);
     color->set_a(0.3);
+
+    log(scene);
+}
+
+/**
+ * Renders a 3D model at a vehicle pose in Foxglove's 3D panel
+ *
+ * @param pose the pose to render
+ * @param id The identifier of the pose
+ * @param frame_id The frame the pose is expressed in.
+ */
+inline void render_car(std::shared_ptr<hytech_msgs::pose> pose, std::string id, std::string frame_id = "map") {
+    static const std::string model = [] {
+        const std::string path = "models/fsae_car.glb";
+        std::ifstream file(path, std::ios::binary);
+        std::string data{std::istreambuf_iterator<char>(file), {}};
+        if (data.empty()) spdlog::warn("Could not read {}, drawing only the box :(", path);
+        return data;
+    }();
+    auto scene = std::make_shared<foxglove::SceneUpdate>();
+    auto* entity = scene->add_entities();
+    entity->set_frame_id(frame_id);
+    entity->set_id(id);
+
+    // an entity without primitives replaces, and so clears, the last model drawn
+    if (model.empty() || !FoxgloveServer::instance().get_param<bool>("render_car_model").value_or(false)) {
+        log(scene);
+        return;
+    }
+
+    auto* car = entity->add_models();
+    auto* pos = car->mutable_pose()->mutable_position();
+    pos->set_x(pose->position().x());
+    pos->set_y(pose->position().y());
+    pos->set_z(pose->position().z());
+    auto* ori = car->mutable_pose()->mutable_orientation();
+    ori->set_x(pose->orientation().x());
+    ori->set_y(pose->orientation().y());
+    ori->set_z(pose->orientation().z());
+    ori->set_w(pose->orientation().w());
+    car->mutable_scale()->set_x(1.0);
+    car->mutable_scale()->set_y(1.0);
+    car->mutable_scale()->set_z(1.0);
+    car->set_media_type("model/gltf-binary");
+    car->set_data(model);
 
     log(scene);
 }
