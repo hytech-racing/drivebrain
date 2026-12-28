@@ -23,7 +23,7 @@ json.dump(c, open("/tmp/drivebrain_sim_config.json", "w"), indent = 4)
 '
 
 cleanup() {
-    docker stop -t 30 drivebrain-sim > /dev/null 2>&1 || true
+    docker stop drivebrain-sim > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
