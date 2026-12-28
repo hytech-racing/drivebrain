@@ -1,14 +1,17 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include <Geometry.hpp>
+#include <LidarFilter.hpp>
 #include "dv_msgs.pb.h"
 
 namespace slam {
@@ -60,7 +63,17 @@ struct ObservationFrame {
     std::uint64_t timestamp_ns{};
     Eigen::Isometry2d pose_odom_from_base = Eigen::Isometry2d::Identity();
     std::vector<LandmarkObservation> observations;
+    bool closes_lap{};
 };
+
+struct OdomData {
+    Eigen::Isometry2d start_odom_pose = Eigen::Isometry2d::Identity();
+    Eigen::Isometry2d prev_odom_pose = Eigen::Isometry2d::Identity();
+    Eigen::Isometry2d pose_start_from_base = Eigen::Isometry2d::Identity();
+    double distance_traveled = 0;
+};
+
+enum class SlamMode { Mapping, ClosingLap, Localization };
 
 /**
  * Data association for landmark SLAM. A cone is an unconfirmed candidate (frontend only, gathering
@@ -84,9 +97,12 @@ public:
      * Replaces the optimized map used for association.
      *
      * @param state the latest backend map
+     * @param freeze when true, localize only
      * @return false if the map was rejected and nothing changed
      */
-    bool set_map(const MapState& state);
+    bool set_map(const MapState& state, bool freeze = false);
+    SlamMode mode() const { return _mode; }
+    const std::optional<MapState>& map_state() const { return _map_state; }
 
     /**
      * Optimized landmarks plus the candidates in the graph the backend has not solved yet,
@@ -140,7 +156,21 @@ private:
         CandidateState state() const { return landmark_id ? CandidateState::InGraph : CandidateState::Unconfirmed; }
     };
 
-    // Mahalanobis gate against the solved map; a match emits an InMap observation
+    using Matches = std::vector<std::pair<std::size_t, std::size_t>>;
+
+    // Matches detections to the given landmarks
+    Matches _associate(const std::vector<Detection>& detections, const std::vector<MapLandmark>& landmarks,
+                       std::vector<bool>& used, const Eigen::Isometry2d& map_from_base, double gate) const;
+    // Car pose in the map that best lines up the matched cones, nullopt if low confidence
+    std::optional<Eigen::Isometry2d> _fit_pose(const std::vector<Detection>& detections,
+                                               const std::vector<MapLandmark>& landmarks, const Matches& matches) const;
+    void _observe_landmarks(const std::vector<Detection>& detections, const std::vector<MapLandmark>& landmarks,
+                            const Matches& matches, ObservationFrame& out);
+    // Prevents making new landmarks of start cones and tries to match new cones to start cones
+    void _try_close_lap(const std::vector<Detection>& detections, std::vector<bool>& used, ObservationFrame& out);
+    // Nudges the map <- odom correction towards the pose the frozen map suggests
+    void _localize(const std::vector<Detection>& detections, ObservationFrame& out);
+    // Matches the map landmarks, except start cones not seen recently
     void _match_mapped_landmarks(const std::vector<Detection>& detections, std::vector<bool>& used,
                                  ObservationFrame& out);
     // Euclidean gate against candidates already in the backend graph; a match emits an InGraph observation
@@ -159,12 +189,19 @@ private:
                                                                        const std::vector<Detection>& detections,
                                                                        std::vector<bool>& used, std::uint64_t now_ns);
 
-    // Chi-squared value for the map association gate
-    double _map_gate_chi2{};
-    // Detection position noise in the innovation covariance
-    double _measurement_std_m{};
-    // Odometry drift per frame (random walk); accumulated since a landmark was last observed
-    Eigen::Matrix3d _odom_drift_per_frame = Eigen::Matrix3d::Zero();
+    // Mapping
+    static constexpr double ACTIVE_LANDMARK_DISTANCE_M = perception::MAX_DETECTION_RANGE_M;
+    // Lap closure
+    static constexpr double START_RADIUS_M = 8.0;
+    static constexpr double START_MAX_HEADING_DIFF_RAD = M_PI / 4.0;
+    static constexpr double START_ASSOCIATION_GATE_M = 2.0;
+    static constexpr int CLOSURE_SCANS = 3;
+    // Pose fit
+    static constexpr std::size_t MIN_FIT_MATCHES = 3;
+    static constexpr double MAX_FIT_RMSE_M = 0.3;
+    // Cone-based correction applied per scan. Mostly trusting odom here to keep pose smooth
+    static constexpr double LOCALIZATION_GAIN = 0.2;
+
     double _candidate_gate_m{};
     // Summed detection confidence at which an unconfirmed candidate becomes a landmark
     double _minimum_evidence_to_confirm{};
@@ -179,8 +216,12 @@ private:
     // 0 is the proto default for "no landmark", so ids start at 1
     std::uint64_t _next_landmark_id{1};
     std::optional<std::uint64_t> _last_frame_ns;
-    std::uint64_t _frame_count{};
-    std::unordered_map<std::uint64_t, std::uint64_t> _last_observed_frame;
+    std::unordered_map<std::uint64_t, double> _last_observed_distance_m;
+    OdomData _odom_data;
+    SlamMode _mode = SlamMode::Mapping;
+    std::unordered_set<std::uint64_t> _start_ids;
+    bool _left_start{};
+    int _good_fits{};
     dv_msgs::SlamFrontendDebug _debug;
 };
 
