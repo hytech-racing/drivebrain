@@ -40,6 +40,11 @@
         "invert_steering_axis": false,
         "axis_deadzone": 0.05
     },
+    "PurePursuitController": {
+        "lookahead_dist": 3.5,
+        "target_speed": 3.0, 
+        "torque_lim": 5.0
+    },
     "vn_driver": {
         "device_name": "/dev/ttyUSB0",
         "baud_rate": 921600, 

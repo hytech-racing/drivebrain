@@ -51,12 +51,14 @@ bool Autonomy::is_valid() {
 }
 
 ControllerOutput Autonomy::command(const VehicleState& vehicle_state) {
-  ControllerOutput out;
   if (_controller) {
-    out = _controller->step(vehicle_state);
-  } else {
-    out.out = std::monostate{};
+    const auto step = _controller->step(vehicle_state);
+    if (step) {
+      return *step;
+    }
   }
+  ControllerOutput out;
+  out.out = std::monostate{};
   return out;
 }
 
