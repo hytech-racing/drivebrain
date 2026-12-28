@@ -179,7 +179,6 @@ if(NOT HOOTL)
     target_link_libraries(drivebrain PUBLIC TensorRT)
 endif()
 
-
 #################################
 # Unit Testing
 #################################
@@ -188,3 +187,37 @@ if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
     # add_subdirectory(tests/sil)
 endif()
+
+# 1. Configure acados options BEFORE FetchContent_MakeAvailable
+set(ACADOS_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ACADOS_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+if (HOOTL)
+    set(BLASFEO_TARGET "GENERIC" CACHE STRING "" FORCE)
+else()
+    set(BLASFEO_TARGET "ARMV8A_ARM_CORTEX_A76" CACHE STRING "" FORCE)
+endif()
+
+set(HPIPM_TARGET "GENERIC" CACHE STRING "" FORCE)
+
+# Optional QP solvers
+set(ACADOS_WITH_QPOASES OFF CACHE BOOL "" FORCE)
+set(ACADOS_WITH_OSQP OFF CACHE BOOL "" FORCE)
+set(ACADOS_WITH_DAQP OFF CACHE BOOL "" FORCE)
+
+# 2. Declare and fetch acados (with recursive submodules enabled)
+FetchContent_Declare(
+    acados
+    GIT_REPOSITORY https://github.com/acados/acados.git
+    GIT_TAG        v0.4.4  # Pin to a specific release tag
+    # Only fetch the submodules acados actually compiles (the others are for
+    # solvers/interfaces we have disabled and add ~150MB of git history).
+    GIT_SUBMODULES external/blasfeo external/hpipm
+    GIT_SUBMODULES_RECURSE ON
+    GIT_SHALLOW    TRUE
+)
+
+FetchContent_MakeAvailable(acados)
+
+target_link_libraries(drivebrain PRIVATE acados)
