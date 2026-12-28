@@ -1,7 +1,7 @@
 {
     "telem_can_device": "can0",
     "aux_can_device": "can1",
-    "render_car_model": true,
+    "render_car_model": false,
     "oms": {
         "enabled": true,
         "host": "192.168.3.50",

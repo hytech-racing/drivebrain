@@ -34,7 +34,7 @@ CAN_TAG: int = 268  # must match the HT_CAN release drivebrain is built against
 
 def parse_args():
     p: argparse.ArgumentParser = argparse.ArgumentParser()
-    p.add_argument("--track", default="FSG", choices=["FSG", "FSI", "skidpad", "acceleration", "thin", "random"])
+    p.add_argument("--track", default="FSG")
     p.add_argument("--seed", type=int, default=None, help="Seed for --track random (default: a new one each run, printed)")
     p.add_argument("--logless", action="store_true", help="Disable Rerun (headless)")
     p.add_argument("--grip", type=float, default=1.0, help="Scales tyre friction (1.0 = peak mu 1.3, about 1 g of cornering)")
