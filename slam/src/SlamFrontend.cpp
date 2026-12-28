@@ -294,7 +294,8 @@ void SlamFrontend::_try_close_lap(const std::vector<Detection>& detections, std:
 
     const std::optional<Eigen::Isometry2d> fit = _fit_pose(detections, start_landmarks, matches);
     ++_good_fits;
-    if (!fit || predicted.translation().norm() > START_RADIUS_M) {
+    if (!fit || predicted.translation().norm() > START_RADIUS_M ||
+        std::abs(core::geometry::yaw(predicted)) > START_MAX_HEADING_DIFF_RAD) {
         _good_fits = 0;
         return;
     }

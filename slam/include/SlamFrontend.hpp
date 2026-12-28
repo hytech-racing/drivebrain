@@ -193,6 +193,7 @@ private:
     static constexpr double ACTIVE_LANDMARK_DISTANCE_M = perception::MAX_DETECTION_RANGE_M;
     // Lap closure
     static constexpr double START_RADIUS_M = 8.0;
+    static constexpr double START_MAX_HEADING_DIFF_RAD = M_PI / 4.0;
     static constexpr double START_ASSOCIATION_GATE_M = 2.0;
     static constexpr int CLOSURE_SCANS = 3;
     // Pose fit
