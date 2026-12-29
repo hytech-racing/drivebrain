@@ -7,7 +7,18 @@ find_package(GTest REQUIRED)
 add_executable(drivebrain_test
     main.cpp
     MCAPLoggerTest.cpp
+    CANCodecTest.cpp
 )
+
+# Test-only protobuf messages that the CAN codec tests decode into
+protobuf_generate(
+    TARGET drivebrain_test
+    LANGUAGE cpp
+    PROTOS ${CMAKE_CURRENT_SOURCE_DIR}/can_codec_test.proto
+    IMPORT_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
+    PROTOC_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}
+)
+target_include_directories(drivebrain_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(drivebrain_test PUBLIC
     foxglove-websocket::foxglove-websocket 
@@ -18,7 +29,7 @@ target_link_libraries(drivebrain_test PUBLIC
 )
 
 file(COPY
-  ${CMAKE_SOURCE_DIR}/tests/test_configs
+  ${CMAKE_CURRENT_SOURCE_DIR}/test_configs
   DESTINATION ${CMAKE_BINARY_DIR}
 )
 target_compile_definitions(drivebrain_test PRIVATE

@@ -18,6 +18,7 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-app-1.0)
 
 set(DRIVEBRAIN_COMMS_SRCS
     src/CANComms.cpp
+    src/CANCodec.cpp
     src/VNComms.cpp
     src/ETHSendComms.cpp
     src/OMSComms.cpp

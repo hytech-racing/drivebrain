@@ -186,5 +186,5 @@ endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
-    # add_subdirectory(tests/sil)
+    add_subdirectory(tests/sil)
 endif()
