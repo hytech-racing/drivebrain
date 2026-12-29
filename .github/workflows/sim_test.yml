@@ -48,6 +48,8 @@ jobs:
           ARTIFACTORY_URL: ${{ secrets.ARTIFACTORY_URL }}
           ARTIFACTORY_USERNAME: ${{ secrets.ARTIFACTORY_USERNAME }}
         run: |
+          set -o pipefail
+          uv run --no-project
           docker compose run --rm \
             -v "$RUNNER_TEMP/conan-packages:/root/.conan2/p" \
             -e ARTIFACTORY_TOKEN \

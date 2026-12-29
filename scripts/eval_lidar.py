@@ -65,7 +65,7 @@ left = track["cones_left"]
 right = track["cones_right"]
 orange = track["cones_orange"] + track["cones_orange_big"]
 real_cones = left + right + orange
-before = len(real_cone)
+before = len(real_cones)
 real_cones = remove_duplicates(real_cones)
 print("removed", before - len(real_cones), "duplicate cone(s)")
 
