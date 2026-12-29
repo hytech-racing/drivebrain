@@ -48,8 +48,6 @@ jobs:
           ARTIFACTORY_URL: ${{ secrets.ARTIFACTORY_URL }}
           ARTIFACTORY_USERNAME: ${{ secrets.ARTIFACTORY_USERNAME }}
         run: |
-          set -o pipefail
-          uv run --no-project
           docker compose run --rm \
             -v "$RUNNER_TEMP/conan-packages:/root/.conan2/p" \
             -e ARTIFACTORY_TOKEN \
@@ -118,6 +116,7 @@ jobs:
           MPLBACKEND: Agg
           UV_PYTHON: '3.12'
         run: |
+          set -o pipefail
           uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml --with matplotlib \
             python scripts/eval_lidar.py recordings/*.mcap simulation/tracks/$TRACK.yaml | tee eval_output.log
 
