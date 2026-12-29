@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+// Test-only messages for CANCodecTest. They're in the hytech package like the real ht_can
+// messages, since the codec looks messages up as hytech.<lowercase dbc name>.
+package hytech;
+
+enum test_mode {
+    TEST_MODE_OFF = 0;
+    TEST_MODE_ON = 1;
+    TEST_MODE_FAULT = 2;
+}
+
+message test_status {
+    float speed = 1;
+    uint32 count = 2;
+    int32 torque = 3;
+    test_mode mode = 4;
+    bool enabled = 5;
+    int32 scaled = 6;
+    double voltage = 7;
+}
+
+message test_extended {
+    uint64 value = 1;
+}
+
+message test_mux {
+    uint32 page = 1;
+    uint32 page_a = 2;
+    uint32 page_b = 3;
+}

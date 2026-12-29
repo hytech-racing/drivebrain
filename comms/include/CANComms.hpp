@@ -19,7 +19,7 @@
 #include "ht_can.pb.h"
 #include "hytech_msgs.pb.h"
 
-#include <dbcppp/Network.h>
+#include <CANCodec.hpp>
 
 #if HOOTL_ENABLED
 #include "SimComms.hpp"
@@ -62,17 +62,6 @@ class CANComms {
         std::atomic<uint64_t> _tx_error_count{0};
 
         /**
-         * Receives and unpacks a can frame. 
-         */
-        std::optional<std::shared_ptr<google::protobuf::Message>> _decode_can_frame(struct can_frame& frame);
-
-        /**
-         * Encodes a protobuf message to a CAN message
-         */
-        int _encode_can_frame(std::shared_ptr<google::protobuf::Message> proto_message, can_frame* frame);
-
-
-        /**
          * Receive handler that runs until the interface is destructed
          */
         void _receive_handler(); 
@@ -85,24 +74,16 @@ class CANComms {
         int _init(const std::string &dbc_file_path); 
 
         /**
-         * Casts a can_frame struct to a protobuf message if it exists in the descriptor pool
-         * 
-         * @param frame the can frame to be processed
-         * @return shared ptr to the protobuf message to return
+         * Closes the socket if it's open and marks it closed, so it can't be closed twice
          */
-        std::shared_ptr<google::protobuf::Message> _protobuf_message_receive(struct can_frame &frame); 
-
-
-    public: 
+        void _close_socket();
 
     private:
         int _socket = -1;
         can_frame _frame;
         std::thread _reader_thread;
         std::atomic<bool> _running{false};
-        std::unordered_map<uint64_t, const dbcppp::IMessage*> _messages;
-        std::unordered_map<std::string, uint64_t> _names_to_can_id;
-        std::unique_ptr<dbcppp::INetwork> _net;
+        std::unique_ptr<CANCodec> _codec;
         std::string _device_name;
 };
 
