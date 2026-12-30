@@ -119,6 +119,16 @@ jobs:
           uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml \
             python scripts/eval_lidar.py recordings/*.mcap simulation/tracks/$TRACK.yaml | tee eval_output.log
 
+      - name: Score SLAM
+        if: ${{ !cancelled() }}
+        env:
+          TRACK: ${{ matrix.track }}
+          UV_PYTHON: '3.12'
+        run: |
+          set -o pipefail
+          uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml \
+            python scripts/eval_slam.py recordings/*.mcap simulation/tracks/$TRACK.yaml | tee slam_output.log
+            
       - name: Upload eval results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -126,6 +136,7 @@ jobs:
           name: eval-${{ matrix.track }}
           path: |
             eval_output.log
+            slam_output.log
 
       - name: Upload drivebrain log
         if: ${{ !cancelled() }}
