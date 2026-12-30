@@ -149,7 +149,7 @@ for x, y in slam_cones:
 
 
 # match each slam cone to the closest real cone - if slam creates two cones for one real cone, it is a mistake
-MATCH_DIST = .5
+MATCH_DIST = 1.5
 map_found = set()
 map_errors = []
 map_fake = 0
