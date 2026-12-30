@@ -113,11 +113,10 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           TRACK: ${{ matrix.track }}
-          MPLBACKEND: Agg
           UV_PYTHON: '3.12'
         run: |
           set -o pipefail
-          uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml --with matplotlib \
+          uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml \
             python scripts/eval_lidar.py recordings/*.mcap simulation/tracks/$TRACK.yaml | tee eval_output.log
 
       - name: Upload eval results
@@ -127,7 +126,6 @@ jobs:
           name: eval-${{ matrix.track }}
           path: |
             eval_output.log
-            *.png
 
       - name: Upload drivebrain log
         if: ${{ !cancelled() }}

@@ -1,9 +1,10 @@
 import sys
 import yaml
-import matplotlib.pyplot as plt   
 from mcap.reader import NonSeekingReader
 from mcap_protobuf.decoder import DecoderFactory
 import math
+
+
 
 
 #rotate function
@@ -69,15 +70,6 @@ before = len(real_cones)
 real_cones = remove_duplicates(real_cones)
 print("removed", before - len(real_cones), "duplicate cone(s)")
 
-#split x and y coordinates for left, right, and orange cones
-left_x = [c[0] for c in left]
-left_y = [c[1] for c in left]
-
-right_x = [c[0] for c in right]
-right_y = [c[1] for c in right]
-
-orange_x = [c[0] for c in orange]
-orange_y = [c[1] for c in orange]
 
 
 # open mcap, decode messages from filtered cones into a python object for each spin of the lidar and get coordinates
@@ -92,10 +84,8 @@ with open(sys.argv[1], "rb") as f:
     except Exception as e:
         print("stopped early:", type(e).__name__, e)
 
-first_cones = scans[0][1]
-first_x = [c[0] for c in first_cones]
-first_y = [c[1] for c in first_cones]
-print("scans:", len(scans))
+if len(scans) == 0:
+    sys.exit("no filtered_cones messages found in " + sys.argv[1])
 
 #find where lidar is mounted relative to car reference point        
 # with open(sys.argv[1], "rb") as f:
@@ -108,14 +98,11 @@ print("scans:", len(scans))
     
 with open(sys.argv[1], "rb") as f:
     reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
-    #get timestamp and location of the car itself (truth) and how slam sees it
+    #get timestamp and location of the car itself (truth)
     gt_t = []
     gt_x = []
     gt_y = []
     gt_yaw = []
-    slam_t = []
-    slam_x = []
-    slam_y = []
     try:
         for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["SceneUpdate"], log_time_order=False):
             for entity in decoded.entities:
@@ -126,15 +113,12 @@ with open(sys.argv[1], "rb") as f:
                     gt_x.append(p.x)
                     gt_y.append(p.y)
                     gt_yaw.append(math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2)))
-                if entity.id == "vehicle_pose_map":
-                    p = entity.cubes[0].pose.position
-                    slam_t.append(message.log_time)
-                    slam_x.append(p.x)
-                    slam_y.append(p.y)
-
-
+            
     except Exception as e:
         print("stopped early:", type(e).__name__, e)
+
+if len(gt_t) == 0:
+    sys.exit("no ground_truth_pose found in " + sys.argv[1] + " (this script needs a sim recording)")
 
 # find scanned cones locations in the track's coordinates
 world_x = []
@@ -212,56 +196,6 @@ for name, lo, hi in bands:
     if len(in_band) > 0:
         print(name, "cones:", len(in_band), "found:", len(found_band), "recall:", round(len(found_band) / len(in_band), 3))
 
-
-
-
-
-
-#scatterplot of track.yaml file
-plt.scatter(left_x, left_y, c="blue")
-plt.scatter(right_x, right_y, c="gold")
-plt.scatter(orange_x, orange_y, c="orange")
-
-plt.axis("equal")
-plt.savefig("track.png")
-
-
-# scatterplot of lidar detected cones
-plt.figure()
-plt.scatter(first_x, first_y, c="red")
-plt.axis("equal")
-plt.savefig("first_scan.png")
-
-
-#image of track + true car path + slam path
-
-plt.figure()
-plt.scatter(left_x, left_y, c="blue")
-plt.scatter(right_x, right_y, c="gold")
-plt.scatter(orange_x, orange_y, c="orange")
-plt.plot(gt_x, gt_y, c="black", label = "truth")
-
-#shift slam by true start since slam maps in its own world
-start_x, start_y, start_yaw = track["starting_pose_front_wing"]
-slam_x_world = [x + start_x for x in slam_x]
-slam_y_world = [y + start_y for y in slam_y]
-plt.plot(slam_x_world, slam_y_world, c="red", label ="SLAM")
-
-
-
-plt.axis("equal")
-plt.legend()
-plt.savefig("lap.png")
-
-
-# track + lidar detcetions in the tracks coordinates
-plt.figure()
-plt.scatter(left_x, left_y, c="blue")
-plt.scatter(right_x, right_y, c="gold")
-plt.scatter(orange_x, orange_y, c="orange")
-plt.scatter(world_x, world_y, c="red", s=2)
-plt.axis("equal")
-plt.savefig("detections.png")
 
 
 
