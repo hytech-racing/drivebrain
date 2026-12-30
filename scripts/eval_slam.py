@@ -121,3 +121,52 @@ print("max drift (m):", max(drift))
 print("final drift (m):", drift[-1])
 
 
+
+
+# slam logs its whole cone map every scan, so keep overwriting and the last one is its final map
+# we have to do this because the mcap gets cut off before its summary, which would give us an index to access the final map
+slam_cones = []
+with open(sys.argv[1], "rb") as f:
+    reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
+    try:
+        for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["slam_landmarks"], log_time_order=False):
+            slam_cones = [(cone.position.x, cone.position.y) for cone in decoded.cones]
+    except Exception as e:
+        print("stopped early:", type(e).__name__, e)
+
+print("slam map cones:", len(slam_cones), "real cones:", len(real_cones))
+
+
+if len(slam_cones) == 0:
+    sys.exit("no slam_landmarks found in " + sys.argv[1])
+
+
+# move slam cones to same grid as ground truth cones
+slam_cones_w = []
+for x, y in slam_cones:
+    rx, ry = rotate(x, y, start_yaw)
+    slam_cones_w.append((rx + start_x, ry + start_y))
+
+
+# match each slam cone to the closest real cone - if slam creates two cones for one real cone, it is a mistake
+MATCH_DIST = .5
+map_found = set()
+map_errors = []
+map_fake = 0
+for x, y in slam_cones_w:
+    index, d = nearest_real_cone(x, y)
+    if d < MATCH_DIST and index not in map_found:
+        map_found.add(index)
+        map_errors.append(d)
+    else:
+        map_fake += 1
+
+
+
+print("map matched:", len(map_found), "fake/duplicate:", map_fake)
+print("map precision:", round(len(map_found) / len(slam_cones), 3))
+print("map recall:", round(len(map_found) / len(real_cones), 3))
+if len(map_errors) > 0:
+    print("map avg error (m):", round(sum(map_errors) / len(map_errors), 3))
+
+
