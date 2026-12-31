@@ -148,7 +148,6 @@ for i in range(min(len(slam_t), len(landmark_ts))):
     slam_t[i] = scan_arrival.get(landmark_ts[i], slam_t[i])
 
 
-print("poses:", len(slam_t), "maps:", len(landmark_ts))
 
 # drift: how far slam's guess of the car is from where the car really was
 drift = []
