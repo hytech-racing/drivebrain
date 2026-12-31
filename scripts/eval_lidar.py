@@ -70,9 +70,21 @@ before = len(real_cones)
 real_cones = remove_duplicates(real_cones)
 print("removed", before - len(real_cones), "duplicate cone(s)")
 
+#lidar scans get logged the moment they come in, so ouster/points has real scan times
+scan_arrival = {}
+with open(sys.argv[1], "rb") as f:
+    reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
+    try:
+        for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["ouster/points"], log_time_order=False):
+            #convert to microseconds
+            ts_us = decoded.timestamp.seconds * 1000000 + decoded.timestamp.nanos // 1000
+            scan_arrival[ts_us] = message.log_time
+    except Exception as e:
+        print("stopped early:", type(e).__name__, e)
 
 
 # open mcap, decode messages from filtered cones into a python object for each spin of the lidar and get coordinates
+
 with open(sys.argv[1], "rb") as f:
     reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
     scans = []
@@ -80,12 +92,17 @@ with open(sys.argv[1], "rb") as f:
         for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["filtered_cones"], log_time_order=False):
             
             cones = [(cone.position.x, cone.position.y) for cone in decoded.cones]
-            scans.append((message.log_time, cones))
+            # take ouster/points message.log_time since the filtered_cones one gets logged AFTER a certain processing time
+            t = scan_arrival.get(decoded.timestamp_us, message.log_time)
+            scans.append((t, cones))
     except Exception as e:
         print("stopped early:", type(e).__name__, e)
 
 if len(scans) == 0:
     sys.exit("no filtered_cones messages found in " + sys.argv[1])
+
+
+print("scans matched to ouster/points:", sum(1 for t, c in scans if t in scan_arrival.values()), "of", len(scans))
 
 #find where lidar is mounted relative to car reference point        
 # with open(sys.argv[1], "rb") as f:
@@ -195,19 +212,3 @@ for name, lo, hi in bands:
 
     if len(in_band) > 0:
         print(name, "cones:", len(in_band), "found:", len(found_band), "recall:", round(len(found_band) / len(in_band), 3))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
