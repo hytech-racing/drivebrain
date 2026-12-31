@@ -128,7 +128,32 @@ jobs:
           set -o pipefail
           uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml \
             python scripts/eval_slam.py recordings/*.mcap simulation/tracks/$TRACK.yaml | tee slam_output.log
-            
+
+      - name: Add eval results to summary
+        if: ${{ !cancelled() }}
+        env:
+          TRACK: ${{ matrix.track }}
+        run: |
+          DET=$(grep -m1 '^detections:' eval_output.log | awk '{print $2}' || true)
+          FAKE=$(grep -m1 '^matched:' eval_output.log | awk '{print $4}' || true)
+          LERR=$(grep -m1 '^avg error' eval_output.log | awk '{printf "%.3f", $4}' || true)
+          REC=$(grep -m1 '^recall:' eval_output.log | awk '{printf "%.3f", $2}' || true)
+          DRIFT=$(grep -m1 '^avg drift' slam_output.log | awk '{printf "%.2f", $4}' || true)
+          MAXD=$(grep -m1 '^max drift' slam_output.log | awk '{printf "%.2f", $4}' || true)
+          PREC=$(grep -m1 '^map precision' slam_output.log | awk '{print $3}' || true)
+          MREC=$(grep -m1 '^map recall' slam_output.log | awk '{print $3}' || true)
+          MERR=$(grep -m1 '^map avg error' slam_output.log | awk '{print $5}' || true)
+          {
+            echo "### $TRACK: LiDAR"
+            echo "| Detections | Fake | Avg error (m) | Recall |"
+            echo "|---|---|---|---|"
+            echo "| ${DET:--} | ${FAKE:--} | ${LERR:--} | ${REC:--} |"
+            echo "### $TRACK: SLAM"
+            echo "| Avg drift (m) | Max drift (m) | Map precision | Map recall | Map error (m) |"
+            echo "|---|---|---|---|---|"
+            echo "| ${DRIFT:--} | ${MAXD:--} | ${PREC:--} | ${MREC:--} | ${MERR:--} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload eval results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
