@@ -59,6 +59,19 @@ real_cones = remove_duplicates(real_cones)
 print("removed", before - len(real_cones), "duplicate cone(s)")
 
 
+#lidar scans get logged the moment they come in, so ouster/points has real scan times (SLAM poses use LiDAR scan times)
+scan_arrival = {}
+with open(sys.argv[1], "rb") as f:
+    reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
+    try:
+        for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["ouster/points"], log_time_order=False):
+            #convert to microseconds
+            ts_us = decoded.timestamp.seconds * 1000000 + decoded.timestamp.nanos // 1000
+            scan_arrival[ts_us] = message.log_time
+    except Exception as e:
+        print("stopped early:", type(e).__name__, e)
+
+
 
     
 with open(sys.argv[1], "rb") as f:
@@ -107,6 +120,35 @@ for x, y in zip(slam_x, slam_y):
     slam_wy.append(ry + start_y)
 
 
+# slam logs its whole cone map every scan, so keep overwriting and the last one is its final map
+# we have to do this because the mcap gets cut off before its summary, which would give us an index to access the final map
+slam_cones = []
+landmark_ts = []
+with open(sys.argv[1], "rb") as f:
+    reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
+    try:
+        for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["slam_landmarks"], log_time_order=False):
+            slam_cones = [(cone.position.x, cone.position.y) for cone in decoded.cones]
+            landmark_ts.append(decoded.timestamp_us)
+    except Exception as e:
+        print("stopped early:", type(e).__name__, e)
+
+print("slam map cones:", len(slam_cones), "real cones:", len(real_cones))
+
+
+if len(slam_cones) == 0:
+    sys.exit("no slam_landmarks found in " + sys.argv[1])
+
+
+
+# slam's pose has no timestamp but slam logs one map per pose in the same order.
+# so a map's scan time belongs to the same nth pose - we use its real arrival time
+# since SLAM's pose comes after a certain processing time
+for i in range(min(len(slam_t), len(landmark_ts))):
+    slam_t[i] = scan_arrival.get(landmark_ts[i], slam_t[i])
+
+
+print("poses:", len(slam_t), "maps:", len(landmark_ts))
 
 # drift: how far slam's guess of the car is from where the car really was
 drift = []
@@ -123,22 +165,6 @@ print("final drift (m):", drift[-1])
 
 
 
-# slam logs its whole cone map every scan, so keep overwriting and the last one is its final map
-# we have to do this because the mcap gets cut off before its summary, which would give us an index to access the final map
-slam_cones = []
-with open(sys.argv[1], "rb") as f:
-    reader = NonSeekingReader(f, decoder_factories=[DecoderFactory()])
-    try:
-        for schema, channel, message, decoded in reader.iter_decoded_messages(topics=["slam_landmarks"], log_time_order=False):
-            slam_cones = [(cone.position.x, cone.position.y) for cone in decoded.cones]
-    except Exception as e:
-        print("stopped early:", type(e).__name__, e)
-
-print("slam map cones:", len(slam_cones), "real cones:", len(real_cones))
-
-
-if len(slam_cones) == 0:
-    sys.exit("no slam_landmarks found in " + sys.argv[1])
 
 
 # move slam cones to same grid as ground truth cones
