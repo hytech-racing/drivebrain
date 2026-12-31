@@ -109,6 +109,24 @@ jobs:
           UV_PYTHON: '3.14'
         run: ./scripts/run_sim_test.sh "$TRACK" "$LAPS" "$TIMEOUT_S"
 
+      - name: Score lidar detection
+        if: ${{ !cancelled() }}
+        env:
+          TRACK: ${{ matrix.track }}
+          UV_PYTHON: '3.12'
+        run: |
+          set -o pipefail
+          uv run --no-project --with mcap --with mcap-protobuf-support --with pyyaml \
+            python scripts/eval_lidar.py recordings/*.mcap simulation/tracks/$TRACK.yaml | tee eval_output.log
+
+      - name: Upload eval results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-${{ matrix.track }}
+          path: |
+            eval_output.log
+
       - name: Upload drivebrain log
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
