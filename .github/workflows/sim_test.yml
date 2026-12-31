@@ -16,7 +16,7 @@ on:
         default: '2'
       timeout:
         description: Time limit in seconds
-        default: '800'
+        default: '420'
 
 jobs:
   build:
@@ -105,7 +105,7 @@ jobs:
         env:
           TRACK: ${{ matrix.track }}
           LAPS: ${{ inputs.laps || '2' }}
-          TIMEOUT_S: ${{ inputs.timeout || '800' }}
+          TIMEOUT_S: ${{ inputs.timeout || '420' }}
           UV_PYTHON: '3.14'
         run: ./scripts/run_sim_test.sh "$TRACK" "$LAPS" "$TIMEOUT_S"
 
