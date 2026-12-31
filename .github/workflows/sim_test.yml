@@ -13,10 +13,10 @@ on:
         default: FSG
       laps:
         description: Laps to finish
-        default: '1'
+        default: '2'
       timeout:
         description: Time limit in seconds
-        default: '420'
+        default: '800'
 
 jobs:
   build:
@@ -104,8 +104,8 @@ jobs:
       - name: Run sim
         env:
           TRACK: ${{ matrix.track }}
-          LAPS: ${{ inputs.laps || '1' }}
-          TIMEOUT_S: ${{ inputs.timeout || '420' }}
+          LAPS: ${{ inputs.laps || '2' }}
+          TIMEOUT_S: ${{ inputs.timeout || '800' }}
           UV_PYTHON: '3.14'
         run: ./scripts/run_sim_test.sh "$TRACK" "$LAPS" "$TIMEOUT_S"
 
