@@ -102,7 +102,6 @@ if len(scans) == 0:
     sys.exit("no filtered_cones messages found in " + sys.argv[1])
 
 
-print("scans matched to ouster/points:", sum(1 for t, c in scans if t in scan_arrival.values()), "of", len(scans))
 
 #find where lidar is mounted relative to car reference point        
 # with open(sys.argv[1], "rb") as f:
